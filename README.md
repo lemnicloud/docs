@@ -2,6 +2,7 @@
 
 Design documents for angelcloud.
 
+- [install.md](install.md): set up angelcloud on a single host from scratch
 - [architecture.md](architecture.md): components, data flow, configuration, observability, MVP order
 - [namespaces.md](namespaces.md): resource ownership and access control
 - [collections.md](collections.md): PocketBase collection schemas and access rules

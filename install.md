@@ -1,0 +1,105 @@
+# Install from scratch
+
+How to set up angelcloud on a single FreeBSD host, with the backend, Caddy and a runner on one machine, as on the dev VM. Multiple hosts need WireGuard between them, which isn't built yet.
+
+This guide was put together from the repositories and the dev VM's configuration; it hasn't been run end to end on a fresh host yet.
+
+## Requirements
+
+- FreeBSD 15 with ZFS (`zroot`).
+- A wildcard DNS name pointing at the host for service URLs, for example `*.apps.example.com`. For testing, sslip.io works without any DNS setup (`<name>.192-168-64-10.sslip.io`).
+- On the build machine: Go and Node, with the `backend` and `runner` repositories side by side (the runner imports the backend's API package).
+
+## 1. Build
+
+On the build machine. Use `GOARCH=amd64` for x86 hosts and `arm64` for ARM.
+
+```sh
+(cd backend && GOOS=freebsd GOARCH=amd64 CGO_ENABLED=0 go build -o angelcloud-backend .)
+(cd runner && GOOS=freebsd GOARCH=amd64 CGO_ENABLED=0 go build -o angelcloud-runner .)
+(cd frontend && npm ci && npm run build)
+```
+
+Copy both binaries, `frontend/dist/`, and the `backend`, `runner` and `load-balancer` repositories to the host.
+
+## 2. Prepare the host
+
+```sh
+pkg install git caddy
+```
+
+Then follow steps 1 to 4 of the runner's README (`runner/README.md`): kernel and sysctls, networking and pf (set `ext_if` in `pf.conf`), the cell DNS resolver, and storage. Reboot.
+
+## 3. Backend and console
+
+```sh
+install -m 0755 angelcloud-backend /usr/local/bin/
+install -m 0555 backend/rc.d/angelcloud_backend /usr/local/etc/rc.d/
+install -d /usr/local/www/angelcloud/console
+cp -R frontend/dist/ /usr/local/www/angelcloud/console/
+sysrc angelcloud_backend_enable=YES
+service angelcloud_backend start
+angelcloud-backend superuser upsert you@example.com '<a strong password>' --dir /var/db/angelcloud/pb
+```
+
+The console is at `http://<host>:3000/app/` and the operator dashboard at `http://<host>:3000/_/`.
+
+The backend listens on plain HTTP on all interfaces by default (`angelcloud_backend_http="0.0.0.0:3000"`). Restrict it, or put it behind TLS, before using it for anything real.
+
+## 4. Caddy
+
+```sh
+install -m 0555 load-balancer/rc.d/angelcloud_caddy /usr/local/etc/rc.d/
+install -d /usr/local/etc/angelcloud
+install -m 0644 load-balancer/etc/caddy-bootstrap.json /usr/local/etc/angelcloud/
+sysrc angelcloud_caddy_enable=YES
+service angelcloud_caddy start
+```
+
+Leave the package's own `caddy_enable` off. Caddy's admin API listens on `127.0.0.1:2019` only; the backend pushes its whole config there.
+
+## 5. Platform settings
+
+In the dashboard, as the superuser:
+
+| Collection | Create |
+|---|---|
+| `platform_config` | `services.domain` = `"apps.example.com"` and `edge.tls_ask_url` = `"http://127.0.0.1:3000/internal/tls/ask"`, both with scope `global`; values are JSON strings |
+| `edges` | A name and `admin_url` = `http://127.0.0.1:2019` |
+| `runner_pools` | `name`, `arch` (as `uname -p` reports it), overcommit ratios (`memory_overcommit` at most 1), reserved CPU and memory, and the `display_name` and `description` users see as the model |
+| `tiers` | The tiers for that pool: CPU, memory, process and open-file limits, `public`, `enabled`, `sort_order` |
+| `runtimes` | `none`: `base_packages` = `["FreeBSD-set-minimal-jail"]`, the pool in `pools`, `enabled` |
+| `pool_join_tokens` | The pool, and `token_hash` = the SHA-256 of a random token |
+
+Make a join token and its hash:
+
+```sh
+t=$(openssl rand -hex 24); echo "token: $t"; printf %s "$t" | sha256
+```
+
+Paste the hash into the dashboard and keep the token for the runner. It's shown only here.
+
+## 6. Runner
+
+Follow step 5 of the runner's README. In `/usr/local/etc/angelcloud/runner.json`, set:
+
+- `backend_url`: `http://127.0.0.1:3000`
+- `name`: unique per runner
+- `join_token`: the token from step 5
+- `private_address`: the host's private address
+
+When it starts, the runner registers, stores its credentials, gets its cell subnet and builds the `none` runtime. It can run cells once that runtime's `runtime_versions` record is `ready`.
+
+## 7. First deploy
+
+1. Sign up in the console at `/app/`. A personal namespace is created for you.
+2. **New service**, with an `https://` git repository that contains a statically linked binary for the pool's architecture. `runner/spike/hello-static` is a minimal example: build it for the pool, commit the binary, and push it to an HTTPS git host.
+3. Set the entrypoint to that binary, keep port 3000, pick a model and tier, and deploy.
+
+The service is at `http://<name>.<services domain>/`.
+
+## Known gaps
+
+- **TLS:** services get certificates from Caddy's internal CA, which browsers don't trust. Use `http://`, or trust Caddy's root certificate. Real certificates (ACME, wildcard DNS) aren't set up yet.
+- **One host:** a second runner also needs WireGuard between hosts, and networks need VXLAN across them.
+- **Operator tasks** (pools, tiers, runtimes, join tokens, edges) are done in the PocketBase dashboard; there's no operator UI or CLI yet.
