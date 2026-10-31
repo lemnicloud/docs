@@ -1,0 +1,133 @@
+# Frontend
+
+The console is a **client-rendered single-page app** served under `/app` on the console host. It should feel like a professional PaaS dashboard (Vercel, Render, Fly): a sidebar, cards, quiet chrome, and guided flows instead of raw forms.
+
+- **Not server-rendered.** The build output is plain HTML, JS and CSS files. There is no frontend server process.
+- **SPA.** One `index.html` and a client-side router.
+- **Not a PWA.** No service worker, no web app manifest, no install prompt, no offline mode. A new deploy takes effect on the next page load.
+- The console talks to the backend's PocketBase API directly.
+
+## Stack
+
+| Concern | Choice |
+|---|---|
+| Build | Vite, `base: "/app/"`, no PWA plugin |
+| UI | React + TypeScript |
+| Routing | TanStack Router, code-based routes with typed params |
+| Server state | TanStack Query on top of the PocketBase SDK |
+| Components | shadcn/ui (Radix base, `radix-nova` style), added with the shadcn CLI into `src/components/ui` |
+| Styling | Tailwind CSS v4 with shadcn's CSS variable tokens |
+| Theme switching | `next-themes`: light, dark or system, chosen in the account menu |
+| Toasts | `sonner` |
+| Icons | lucide-react |
+| Fonts | IBM Plex, self-hosted via `@fontsource/ibm-plex-serif` and `@fontsource/ibm-plex-mono` |
+
+### Repository layout
+
+```
+frontend/
+  components.json                 shadcn CLI config
+  src/
+    main.tsx                      providers (theme, query, tooltips, toasts) and routes
+    components/ui/                shadcn components, as generated (update with the CLI, don't hand-edit)
+    components/app-sidebar.tsx    sidebar: namespace switcher, navigation, footer links
+    components/site-header.tsx    top bar: sidebar toggle, breadcrumbs, account menu
+    components/service-controls.tsx  model picker, tier slider, cell stepper, runtime picker, env editor
+    components/status.tsx         service, cell and deployment status (dot + label)
+    lib/pb.ts                     PocketBase client and record types
+    lib/format.ts                 time ago, sizes, repo parsing, .env parsing
+    pages/                        Login, Overview, NewService, Service, Namespace (activity, members, settings)
+    styles/theme.css              tokens below
+```
+
+## Layout
+
+- **Sidebar** (shadcn `Sidebar`, collapsible to icons):
+  - **Namespace switcher** at the top: a dropdown of the user's namespaces (personal and shared) with "Create namespace".
+  - **Navigation** for the current namespace: Services, Activity, Members, Settings.
+  - **Footer:** a link to the operator dashboard (PocketBase at `/_/`).
+- **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the **account menu**: an avatar that opens a popover with the handle and email, the personal namespace, the operator dashboard, a theme submenu (light, dark, system) and sign out.
+
+## Routes
+
+URLs carry the namespace (see [namespaces.md](namespaces.md#console-and-cli)).
+
+| URL | Screen |
+|---|---|
+| `/app/` | Redirect to the personal namespace |
+| `/app/login` | Sign in and sign up (tabs), with a brand panel |
+| `/app/ns/{ns}` | Services overview: search and service cards |
+| `/app/ns/{ns}/new` | New service flow |
+| `/app/ns/{ns}/services/{service}` | Service: Overview, Deployments, Environment, Settings tabs |
+| `/app/ns/{ns}/activity` | Every deploy and env change in the namespace |
+| `/app/ns/{ns}/members` | Members and roles |
+| `/app/ns/{ns}/settings` | Namespace details |
+
+## Screens
+
+### Services overview
+
+A grid of cards, one per service, refreshed every few seconds:
+
+- Name, an icon for web or worker, and the public URL (web) or "Worker · no public URL".
+- Status as a colored dot plus a label: Ready, Deploying, Degraded, Failed, Stopped, Not deployed. It's derived from the service's cells and its latest deployment.
+- The latest deployment (short commit, "Deployed main" or "Environment changed", time ago), the repository and branch, and `running/total cells` with the tier.
+- A search box and a **New service** button. An empty namespace shows a call to action instead.
+
+### New service flow
+
+One page of titled sections on the left (no numbered steps, no checklist) and a sticky summary on the right showing what will be created.
+
+- **Repository.** "Public git https url", placeholder `https://username:secret@host/repo.git`. The console accepts only `https://` and shows the host and path, never the credentials; a URL with a token is marked "Uses an access token". Branch or tag (default `main`) and **Working directory** (default: the repository root).
+- **Name.** Prefilled from the repository name, as a DNS label, until the user edits it; the future URL (`https://<name>.<services domain>`) appears under it for web services.
+- **Entrypoint.** The command and a **port**. Leaving the port empty makes the service a **worker**, and a panel says which one it is. There is no separate "type" choice.
+- **Tier.** First a **Model** picker (cards with the model's name and description, from `GET /api/platform/models`), then a **slider over that model's tiers** showing CPU and memory per cell, then a **cell stepper** (−/+). Changing the model resets the tier and runtime to that model's first. A runtime picker appears only when the model offers more than one.
+- **Environment variables** (optional): key/value rows with a secret switch, and **Paste .env** to import a whole file.
+
+The summary lists source, branch, URL, model, tier and the total (cells × tier). Under the Deploy button it says what's still missing, one thing at a time.
+
+**Deploy** creates the service, saves its variables, starts the first deploy, and opens the service page, where the deployment is visible as it rolls out.
+
+### Networks
+
+`/ns/$ns/networks`, in the sidebar between Services and Activity. One card per network: name, IP range, and its services with their private names (`<service>.<network>.internal`). **Create network** opens a dialog with the name and an IP range prefilled with a `/16` that doesn't overlap the namespace's other networks; the console checks the range with the backend's rules as you type. Delete is disabled while a network has services. See [networks.md](networks.md).
+
+### Service page
+
+- **Header:** name, status, repository, type; **Visit** (web) and a split **Deploy** button whose arrow opens a popover to deploy another branch, tag or commit.
+- **Overview tab:** production details (domain, release and commit, branch, entrypoint, private name if the service is in a network), tier (model, cells × tier, total CPU and memory), the cells table (slot, state, release, started, note), and the latest deployment with its event timeline.
+- **Deployments tab:** every deploy and env change, newest first; the latest shows its timeline.
+- **Environment tab:** the env editor with **Save and roll**, plus the variables the platform sets.
+- **Settings tab:** **Scale** (the service's model, fixed, then the slider over its tiers and the cell stepper, applied together), **Private network** (pick one or none; applying rolls the cells) and a **Delete** danger zone that asks for the service name.
+
+## Data and auth
+
+- Auth uses the PocketBase SDK's auth store. The shell route sends users without a valid token to `/app/login`.
+- The current namespace comes from the URL (`$ns`), so links and browser history always say where you are.
+- Status refreshes by polling (2–3 seconds) in v0; PocketBase realtime subscriptions later.
+- Mutations go through TanStack Query; results and errors are reported with toasts.
+- Live logs will use `EventSource` on the backend's tail endpoint. Log search and metrics charts call the backend's proxies, never Quickwit or VictoriaMetrics directly.
+- The console host sends a strict CSP: `default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; font-src 'self'; frame-ancestors 'none'`. Self-hosted fonts and same-origin API calls keep this possible.
+
+## Voice
+
+The console speaks about services, not machines. User-facing text never mentions the operating system, jails, ZFS, IP addresses, runner names or other infrastructure; operators see those in the operator dashboard and logs. Copy is short and direct, in the tone of a professional product, not a tutorial: no numbered steps, no explaining what the platform does internally. Errors say what went wrong and what to do about it.
+
+## Design system
+
+**shadcn/ui's regular look, with square corners.** No thick borders, offset shadows or other decoration: the default neutral palette, thin borders, subtle hover states.
+
+- **Square corners:** `--radius: 0` and every `--radius-*` token set to `0px` in `@theme`. Round elements (avatars) are made square where they appear.
+- **Colors:** shadcn's neutral palette. **Purple** is the primary color (primary buttons, the selected sidebar item, checked controls, the slider). **Turquoise** is the focus ring. The brand mark and avatars use a purple-to-turquoise gradient (`.brand-gradient`). Success (green), warning (amber) and destructive (red) are for status.
+- **Status is never color alone:** every status shows a dot and a label.
+- **Fonts:** IBM Plex Mono for headings, names, IDs, commits and other code-like text; IBM Plex Serif for body text.
+- **Dark mode:** class-based (`.dark` on `<html>`), driven by `next-themes`; the default follows the system.
+- **Motion:** only state changes (the deploying pulse, spinners), and none when `prefers-reduced-motion` is set.
+
+Tokens live in `src/styles/theme.css` with shadcn's variable names, so components added with the CLI pick them up unchanged.
+
+## Serving
+
+- `npm run build` writes `dist/`.
+- **v0:** the backend serves the console itself: `angelcloud-backend serve --consoleDir <dist>` registers `/app/*` (with SPA fallback to `index.html`) next to `/api/*` and `/_/*`, on port 3000.
+- **Later, through the edge:** a release copies `dist/` to each edge host and the backend renders a static Caddy route for the console host: `try_files {path} /app/index.html` and `file_server`; hashed files under `/app/assets/` get `Cache-Control: public, max-age=31536000, immutable` and `index.html` gets `no-cache`; plus the CSP header above. `/api/*` and `/_/*` go to the backend, so API calls stay same-origin and need no CORS.

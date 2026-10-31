@@ -1,0 +1,9 @@
+# angelcloud docs
+
+Design documents for angelcloud.
+
+- [architecture.md](architecture.md): components, data flow, configuration, observability, MVP order
+- [namespaces.md](namespaces.md): resource ownership and access control
+- [collections.md](collections.md): PocketBase collection schemas and access rules
+- [networks.md](networks.md): private networks between a namespace's services
+- [frontend.md](frontend.md): console stack and design system

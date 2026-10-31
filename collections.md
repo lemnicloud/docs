@@ -1,0 +1,324 @@
+# Collections
+
+The PocketBase collections in the backend, with their fields, relations and access rules. [architecture.md](architecture.md#collections) explains what each one is for; this doc is the schema reference.
+
+Conventions:
+
+- **(auth)** marks a PocketBase auth collection; everything else is a base collection.
+- `→ x` is a relation to collection `x`; `→ x (many)` is a multi-relation.
+- Every collection also has PocketBase's own `id`, `created` and `updated`.
+- **v0** marks collections needed for the first version; the rest come later.
+- Platform config collections are **empty at install**. Operators create every pool, tier and runtime.
+
+## Identities
+
+### `users` (auth) · v0
+
+| Field | Type | Notes |
+|---|---|---|
+| `email`, `password` | auth | PocketBase built-ins |
+| `name` | text | |
+| `handle` | text, unique | DNS label; also the slug of the user's personal namespace |
+
+Hooks: on create, creates the user's personal namespace and owner membership in the same transaction. Deleting a user is refused while their personal namespace holds resources.
+
+### `runners` (auth) · v0
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | text, unique | |
+| `pool` | → runner_pools | Set from the join token at registration |
+| `status` | select | `registering`, `ready`, `draining`, `dead` |
+| `machine_arch` | text | Reported (`uname -p`); must match the pool's `arch` |
+| `osversion` | number | Reported kernel version (`uname -K`) |
+| `cpu_count`, `memory_bytes` | number | Reported |
+| `allocatable_cpu`, `allocatable_memory` | number | Computed from the pool's `reserved` and overcommit ratios |
+| `jail_subnet` | text | Its /24 from `100.96.0.0/11`, split into a /31 per cell |
+| `private_address` | text | Address on the private network |
+| `labels` | json | |
+| `last_heartbeat` | date | |
+| `wg_public_key`, `wg_endpoint`, `node_address` | text | Later, with WireGuard |
+
+### `edges` · v0
+
+Caddy servers the admin installed and registered. Not an auth collection: nothing runs on the edge host to log in; the backend connects out to Caddy.
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | text, unique | |
+| `admin_url` | url | Caddy's remote admin endpoint, on a private address |
+| `server_cert_fingerprint` | text | Expected certificate of the admin endpoint |
+| `client_key_ref` | text | The backend-generated client key Caddy's `access_control` trusts; the private key never leaves the backend |
+| `admin_block` | json | The edge's own `admin` config, re-sent in every load so remote admin stays on |
+| `applied_revision` | number | Last config revision Caddy accepted |
+| `last_contact`, `last_error` | date / text | |
+| `private_address` | text | |
+| `wg_public_key`, `wg_endpoint`, `node_address` | text | Later, with WireGuard |
+
+## Platform config
+
+Writable by platform operators only.
+
+### `platform_config` · v0
+
+| Field | Type | Notes |
+|---|---|---|
+| `key` | text | Unique per scope |
+| `scope` | text | `global` or `runner:<id>` |
+| `value` | json | Validated against `schema` before saving |
+| `schema` | json | JSON Schema for `value` |
+| `version` | number | Bumped on every change; drives the watch feed |
+
+### `runner_pools` · v0
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | text, unique | |
+| `display_name` | text | Shown to users as the model name; falls back to `name` |
+| `description` | text | One line shown under the model name |
+| `sort_order` | number | Order of models in the console |
+| `arch` | text | `amd64`, `aarch64` |
+| `cpu_overcommit` | number | |
+| `memory_overcommit` | number | At most `1.0`, enforced by a hook (jail memory must fit in RAM) |
+| `reserved_cpu`, `reserved_memory` | number | Kept back on every runner for the host, runner and ZFS ARC |
+| `labels` | json | |
+
+### `pool_join_tokens` · v0
+
+| Field | Type | Notes |
+|---|---|---|
+| `pool` | → runner_pools | |
+| `token_hash` | text | The token itself is shown once, at creation |
+| `expires_at` | date | |
+| `used_by` | → runners | Set when a runner registers with it |
+
+### `tiers` · v0
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | text, unique | |
+| `pool` | → runner_pools | |
+| `cpu` | number | CPUs as a decimal |
+| `memory_mb` | number | Disk is not part of a tier; see `volumes` |
+| `max_processes`, `max_open_files` | number | |
+| `public` | bool | Non-public tiers must be granted to a namespace (in its `quota`) |
+| `sort_order` | number | |
+| `enabled` | bool | |
+
+Users can read enabled tiers they are allowed to use.
+
+### `runtimes` · v0
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | text, unique | |
+| `base_packages` | json | pkgbase packages from `FreeBSD-base` |
+| `packages` | json | Packages from `FreeBSD-ports` |
+| `files` | json | Path, contents, mode |
+| `setup_commands` | json | Run in a chroot after packages are installed |
+| `envs` | json | Fixed key/value pairs, no templating |
+| `smoke_tests` | json | Commands that must pass before a version is published |
+| `pools` | → runner_pools (many) | Pools to build it for |
+| `audit_policy` | select | `warn`, `fail` |
+| `enabled` | bool | |
+| `definition_hash` | text | Computed by a hook over the fields that affect the template |
+
+Users can read enabled runtimes.
+
+### `runtime_versions` · v0
+
+| Field | Type | Notes |
+|---|---|---|
+| `runtime` | → runtimes | |
+| `pool` | → runner_pools | |
+| `version` | number | Increases per (runtime, pool) |
+| `definition_hash` | text | The definition it was built from |
+| `status` | select | `queued`, `building`, `ready`, `failed`, `retired` |
+| `snapshot` | text | `zroot/angelcloud/templates/<runtime>/v<n>@ready` |
+| `freebsd_version` | text | For example `15.1-RELEASE-p6` |
+| `osversion` | number | Must not exceed a runner's kernel to run there |
+| `packages` | json | Exact installed versions |
+| `size_bytes` | number | |
+| `audit` | json | `pkg audit` result |
+| `build_log` | text | Log reference |
+| `built_by` | → runners | |
+| `built_at` | date | |
+
+Written only by the runner building it; read by operators.
+
+## Tenancy
+
+See [namespaces.md](namespaces.md) for the model.
+
+### `namespaces` · v0
+
+| Field | Type | Notes |
+|---|---|---|
+| `slug` | text, unique | DNS label; reserved slugs refused |
+| `display_name` | text | |
+| `kind` | select | `personal`, `shared`, `system` |
+| `personal_for` | → users, unique | Set only for personal namespaces |
+| `quota` | json | Total CPU and memory, allowed (including granted non-public) tiers, volumes, domains |
+| `readers`, `writers`, `admins` | → users (many) | Maintained by a hook from `namespace_members`; used by access rules |
+| `egress_ip` | text | Later: optional static outbound IP |
+
+### `namespace_members` · v0
+
+| Field | Type | Notes |
+|---|---|---|
+| `namespace` | → namespaces | |
+| `user` | → users | |
+| `role` | select | `owner`, `admin`, `developer`, `viewer` |
+
+Unique on (`namespace`, `user`). Personal namespaces accept only their own user as owner. A shared namespace must keep at least one owner.
+
+## Services and deploys
+
+### `services` · v0
+
+| Field | Type | Notes |
+|---|---|---|
+| `namespace` | → namespaces | |
+| `name` | text, unique | Globally unique DNS label; a web service's subdomain |
+| `type` | select | `web`, `worker`, `cron` |
+| `cron_schedule` | text | `cron` services only |
+| `repo_url` | text | `https://` only, with a host and a repository path, optionally `user:token@`; checked by a hook |
+| `ref` | text | Default `main` |
+| `root_dir` | text | Default `/` |
+| `runtime` | → runtimes | |
+| `entrypoint` | text | Required; runs exactly as given, for example `./bin/server` |
+| `port` | number | Default `3000` |
+| `health_path` | text | `web` services |
+| `tier` | → tiers | |
+| `autostart` | bool | Wake on request when scaled to zero (later) |
+| `desired_state` | select | `running`, `stopped`; set by the user |
+| `cell_count` | number | How many cells to run (0–100); default 1 |
+| `release` | → releases | The release its cells should run; written by the backend only |
+| `env_version` | number | Bumped on every change to its variables; written by the backend only |
+
+### `cells` · v0
+
+A cell is the smallest unit of deployment: one jail running one release of a service. Cells are created and retired by the backend and never change: a new release or new variables mean new cells. Users can only read them.
+
+| Field | Type | Notes |
+|---|---|---|
+| `service` | → services | Cascade delete |
+| `namespace` | → namespaces | Copied, for access rules |
+| `release` | → releases | What the cell runs |
+| `runner` | → runners | Where it runs |
+| `slot` | number | `0` to `cell_count - 1`; during a rollout a slot briefly has an old and a new cell |
+| `tier` | → tiers | |
+| `placed_resources` | json | CPU, memory and limits from the tier at creation |
+| `desired_state` | select | `running`, `stopped` (retired; deleted once its runner reports it stopped) |
+| `actual_state` | select | `pending`, `starting`, `running`, `stopping`, `stopped`, `failed`; reported by the runner |
+| `ip` | text | The cell's address on its /31 |
+| `ready_at` | date | Set when the runner's health check first passes |
+| `restarts` | number | |
+| `last_exit_reason` | text | For example `memory_limit` |
+
+Status reports touch only the runner-reported fields, so they don't bump the config revision.
+
+### `env_vars` · v0
+
+A service's environment variables. Readable by the namespace; written only through `PUT /api/services/{id}/env`, which replaces the whole set and makes one release.
+
+| Field | Type | Notes |
+|---|---|---|
+| `service` | → services | Cascade delete |
+| `namespace` | → namespaces | Copied, for access rules |
+| `key` | text | `^[A-Za-z_][A-Za-z0-9_]*$`; unique per service; not `PORT`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `PATH` or `ANGEL_*` |
+| `value` | text | Empty for secrets |
+| `secret` | bool | Write-only: the value can never be read back |
+| `secret_value` | text, hidden | A secret's value; never returned by the API. Encryption at rest comes later. |
+
+### `releases` · v0
+
+A record of one deploy. The code itself lives only in the service's live checkout (`zroot/angelcloud/repos/<service>`); old versions are not kept.
+
+| Field | Type | Notes |
+|---|---|---|
+| `service` | → services | |
+| `namespace` | → namespaces | Copied |
+| `version` | number | Increases per service |
+| `ref` | text | As requested |
+| `commit_sha` | text | Resolved at deploy time |
+| `runtime_version` | → runtime_versions | Pinned |
+| `entrypoint`, `port` | text / number | As they were at deploy time |
+| `env_version` | number | The set of variables this release runs with |
+| `reason` | select | `deploy` (new code) or `env` (same commit, new variables) |
+| `status` | select | `queued`, `checking_out`, `ready`, `failed` |
+| `runner` | → runners | The runner that checked it out |
+| `error` | text | |
+| `checked_out_at` | date | |
+
+### `deployments` · v0
+
+| Field | Type | Notes |
+|---|---|---|
+| `service` | → services | |
+| `release` | → releases | Target |
+| `from_release` | → releases | Previous, if any |
+| `kind` | select | `deploy`, `env_change`, `upgrade`, `tier_change` |
+| `status` | select | `pending`, `checking_out`, `rolling_out`, `succeeded`, `failed` |
+| `events` | json | Timeline shown in the console |
+| `created_by` | → users | |
+
+## Later
+
+### `domains`
+
+| Field | Type | Notes |
+|---|---|---|
+| `namespace` | → namespaces | |
+| `service` | → services | |
+| `hostname` | text, unique | |
+| `verification_token` | text | |
+| `verified_at` | date | |
+| `status` | select | `pending`, `verified`, `failed` |
+
+### `volumes`
+
+One record per (service, mount path). See [architecture.md](architecture.md#volumes).
+
+| Field | Type | Notes |
+|---|---|---|
+| `namespace` | → namespaces | |
+| `service` | → services | |
+| `mount_path` | text | Relative to `/srv`, for example `uploads`; normalized, no `..`, not `/srv` itself, not nested in another volume |
+| `size_mb` | number | `refquota` on the dataset; counts toward the namespace quota |
+| `runner` | → runners | Set when first created; the service always runs there |
+| `dataset` | text | `zroot/angelcloud/volumes/<namespace>/<volume>` |
+| `status` | select | `pending`, `ready`, `attached`, `orphaned` |
+| `last_snapshot_at` | date | |
+
+### `networks`
+
+A private network in a namespace. See [networks.md](networks.md).
+
+| Field | Type | Notes |
+|---|---|---|
+| `namespace` | → namespaces | |
+| `name` | text | DNS label, unique per namespace, fixed once created; part of `<service>.<network>.internal` |
+| `ip_range` | text | CIDR in RFC 1918, prefix `/8` to `/28`, written as its network address; must not overlap the namespace's other networks; fixed once created |
+| `vxlan_id` | number, hidden | The VNI, assigned by the backend, unique |
+
+A network can't be deleted while a service is in it. Services join one through `services.network`; cells record theirs:
+
+| Collection | Field | Notes |
+|---|---|---|
+| `services` | `network` → networks | Optional, same namespace; changing it rolls the cells |
+| `cells` | `network` → networks | The network the cell was created in |
+| `cells` | `network_address` | Assigned by the backend; unique per network |
+
+## Access rules
+
+| Collections | Read | Write |
+|---|---|---|
+| Tenant data: `services`, `cells`, `env_vars`, `releases`, `deployments`, `domains`, `volumes`, `networks` | `namespace.readers.id ?= @request.auth.id` | `namespace.writers.id ?= @request.auth.id`; `domains` and members need `namespace.admins` |
+| `env_vars` | Readers (secret values never) | Writers, only through `PUT /api/services/{id}/env` |
+| `namespaces`, `namespace_members` | Members of the namespace | Admins (owners for owner changes) |
+| `tiers`, `runtimes` | Any signed-in user (enabled, allowed ones) | Platform operators |
+| `platform_config`, `runner_pools`, `pool_join_tokens`, `runtime_versions` | Platform operators | Platform operators; `runtime_versions` by the building runner |
+| Runner-owned fields on `releases`, `cells`, `runtime_versions` | | The assigned runner only (`runner = @request.auth.id`) |
+
+Logs and metrics are not stored in PocketBase; they go to Quickwit and VictoriaMetrics.

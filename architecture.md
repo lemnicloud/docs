@@ -1,0 +1,599 @@
+# Architecture
+
+angelcloud is a fly.io/Heroku-style PaaS. Users point a service at a git repository and give it an entrypoint. The runner keeps a checkout of the repository in ZFS and runs it in FreeBSD jails on a runtime the operator defines. A Caddy edge routes each web service's subdomain to its jail, and a PocketBase control plane holds the desired state of everything.
+
+Related docs:
+
+- [namespaces.md](namespaces.md): resource ownership and access control
+- [frontend.md](frontend.md): console UI and design system
+
+## Principles
+
+1. **Control plane and data plane are separate.** The backend (PocketBase) is the source of truth for what should run. The load balancer and runners keep serving with their last known state when the backend is down. A backend outage means "no deploys", never "services offline".
+2. **Level-triggered reconciliation.** Every agent repeatedly fetches the full desired state and converges toward it. Realtime events only make the next reconcile happen sooner.
+3. **Dynamic platform configuration.** The platform's own configuration lives in the backend and is watched, validated and applied live; its components get only a small bootstrap file. Services, like on any major PaaS, are configured with environment variables (see [Services: environment variables](#services-environment-variables)).
+4. **Nothing belongs to a user.** Every resource belongs to a namespace. Users get access through namespace membership. See [namespaces.md](namespaces.md).
+5. **Admins install, the backend coordinates.** The backend never installs or provisions anything. Admins install every component (backend, runners, Caddy, Quickwit, VictoriaMetrics) and register it with the backend: runners join with a pool token, and edges and other services are registered with the URL the backend should talk to.
+
+## Vocabulary
+
+```
+namespace          who owns it
+└─ service         a git repository plus how to run it (type: web | worker | cron)
+   ├─ release      one commit with one set of environment variables, on one runtime version
+   ├─ deployment   rolling the service's cells onto a new release (a deploy or a variable change)
+   └─ cell         the smallest unit of deployment: one jail running one release of the service
+runtime            an operator-defined jail base, from a minimal FreeBSD userland (`none`) to one with a language runtime (for example node24)
+runner pool        a group of runners with the same specification, for example all amd64 hosts
+tier               a named cell size (CPU, memory, limits) tied to one runner pool, for example x1
+```
+
+- **Service types:** `web` services get a subdomain and receive HTTP traffic. `worker` services run continuously with no route. `cron` services start a cell at each scheduled time and stop it when the process exits.
+- **Cells.** A service runs as `cell_count` identical cells, each one jail. Scaling means more cells (or a bigger tier). A cell never changes: a new release or new variables mean new cells, rolled in slot by slot, with the old cell in a slot stopped only once its replacement is healthy. On the dev VM, rolling 3 cells took 2–4s with no failed requests under load.
+- **"service" means an angelcloud service** in user-facing text. In runner code, which also deals with rc.d services and `service(8)`, use "workload" for what a service runs inside a jail.
+
+## Overview
+
+```
+                          Internet
+                             │
+              ┌──────────────▼───────────────┐
+              │ load-balancer                │
+              │  Caddy  (installed by the admin)
+              └──┬────────────┬──────────┬───┘
+  console host   │            │          │  service subdomains / custom domains
+  /app/*  static │  /api/*    │          │
+  files (Caddy)  │  /_/*      │          │
+                 │  ┌─────────▼────────┐ │      WireGuard (wg0) between all hosts
+                 │  │ backend          │ │
+                 │  │  PocketBase (Go) │◄┼──── runners watch desired state; backend pushes to Caddy's admin URL
+                 │  └──────────────────┘ │
+                 │        ┌──────────────┼───────────────┐
+                 │  ┌─────▼─────┐  ┌─────▼─────┐   ┌─────▼─────┐
+                 │  │ runner    │  │ runner    │   │ runner    │  FreeBSD hosts
+                 │  │ repos +   │  │ repos +   │   │ repos +   │  ZFS, VNET, rctl, pf
+                 │  │ jails     │  │ jails     │   │ jails     │
+                 │  └───────────┘  └───────────┘   └───────────┘
+                 │
+     observability: Vector → Quickwit (logs), vmagent → VictoriaMetrics (metrics)
+```
+
+## Repositories
+
+| Repository | Language | Contents |
+|---|---|---|
+| `docs` | Markdown | Design docs (this repository) |
+| `backend` | Go | PocketBase as a framework: collections, hooks, scheduler, internal watch API, log and metrics query proxies |
+| `frontend` | TypeScript | Client-rendered SPA console served under `/app`, not a PWA (see [frontend.md](frontend.md)) |
+| `runner` | Go | Per-host agent: runtime builds, service builds, jails, ZFS, networking, config injection, log capture, metrics |
+| `load-balancer` | — | Caddy build recipe (`xcaddy`), rc.d setup and install instructions for admins; nothing that runs |
+
+Shared types for the internal API live in the backend's `api` package (`angelcloud/backend/api`), which the runner imports. It can move to its own repository later if that gets awkward.
+
+## Domains
+
+- **Console:** `angelcloud.example`. `/app/*` serves the frontend's static files, `/api/*` and `/_/*` go to PocketBase.
+- **Services:** `<service>.angelapps.example`. A separate registrable domain, so services cannot set cookies on the console domain. Add it to the Public Suffix List later so services cannot set cookies for each other. Only `web` services get a subdomain and routes; `worker` and `cron` services have none.
+- Service names are unique across the platform and must be valid DNS labels: `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`, minus a reserved list (`www`, `api`, `admin`, `app`, `status`, ...). The namespace owns the service, but the name is global, so one wildcard certificate covers every service.
+- Custom domains are optional, verified per namespace, and served with Caddy on-demand TLS.
+
+## Load balancer
+
+Caddy does the proxying and TLS. **The admin installs and runs Caddy** on each edge host and registers it in the console with its admin API URL. The backend then drives that admin API directly; there is no agent on the edge host.
+
+- **Installation is the admin's job:** install Caddy (a custom `xcaddy` build when a DNS provider module is needed), enable remote administration, run it with `caddy run --resume`. The `load-balancer` repository holds the build recipe, an rc.d setup and install instructions, nothing that runs.
+- **Remote admin with mutual TLS.** Caddy's admin API has no authentication on its plain listener, so it is never exposed that way. The admin enables Caddy's remote admin endpoint (`admin.remote`), which requires a client certificate, listening only on a private (later WireGuard) address. When the admin registers an edge, the backend generates a client key pair for it and shows the public key to paste into Caddy's `access_control`.
+- **Registration:** an `edges` record holds the admin URL, the expected server certificate and the client key reference. The backend checks it can reach and authenticate to the URL before accepting the record.
+- **Reconcile (push, level-triggered):** for each edge, a backend loop renders the full Caddy JSON from desired state and `POST /load`s it whenever the config revision changes, and every 30 seconds re-reads `GET /config/` to catch drift. Caddy skips identical configs. The edge record shows the last applied revision, last contact and last error.
+- **The rendered config always includes the edge's own `admin` block.** A `/load` replaces the whole config, so leaving it out would switch off remote admin and lock the backend out.
+- **Persistence:** with `--resume`, Caddy restarts with its last applied config, so edges keep serving while the backend is down.
+- **Upstreams:** every cell of the service its runner reports running and healthy (old and new during a rollout), with `least_conn` selection and passive health checks. Caddy retries another cell for up to 5s when a connection fails, which hides a cell stopping a moment before Caddy drops it.
+- **TLS:** wildcard `*.angelapps.example` via DNS-01 (Caddy built with the DNS provider module). Custom domains use on-demand TLS, gated by `GET /internal/tls/ask?domain=` on the backend. Certificate storage is the filesystem for one edge, shared storage (S3, Redis or Consul module) for several.
+- **Console static files:** a static route serves the frontend build with `file_server` (see [frontend.md](frontend.md#serving)).
+- **Scaling limit:** every config change is a full graceful reload in Caddy. Fine into the thousands of routes. If upstream churn becomes a bottleneck, move upstreams to `dynamic_upstreams` backed by a small custom module.
+- **Later, scale-to-zero:** something at the edge has to hold the first request while a cell starts. Without an edge agent, the likely shape is pointing a sleeping service's upstream at a backend wake endpoint.
+
+## Backend
+
+PocketBase used as a Go framework, so hooks, cron jobs and custom endpoints live in the same binary.
+
+### Collections
+
+Field-level schemas and access rules: [collections.md](collections.md).
+
+| Collection | Purpose |
+|---|---|
+| `users` (auth) | People. Own nothing directly. |
+| `namespaces`, `namespace_members` | Ownership and access. See [namespaces.md](namespaces.md). |
+| `services` | Name, namespace, `type`, cron schedule, `repo_url`, `ref` (branch, default `main`), `root_dir`, `runtime`, `entrypoint`, `port`, health path, `tier`, `cell_count`, `desired_state` (running/stopped), autostart policy, plus `release` (what its cells should run) and `env_version`, both written by the backend |
+| `cells` | One jail running one release of a service: release, runner, slot, tier, placed resources, `desired_state`, plus `actual_state`, ip, `ready_at`, restarts and last exit reason reported by its runner |
+| `env_vars` | A service's environment variables: key, value, secret flag, and a hidden `secret_value`. Written only through `PUT /api/services/{id}/env`. |
+| `runtimes` | Operator-managed runtime definitions: packages, files, setup commands, envs, smoke tests, pools. See [Runtimes](#runtimes). |
+| `runtime_versions` | Built runtime versions per pool, written by runners: version, definition hash, status, snapshot, FreeBSD version, packages, audit |
+| `runner_pools` | Platform-managed: name, arch, overcommit ratios, reserved capacity, labels, join tokens. See [Runner pools and tiers](#runner-pools-and-tiers). |
+| `tiers` | Platform-managed: name, pool, CPU, memory, process and file limits, public flag, order, enabled. Disk is not part of a tier. |
+| `releases` | Service, `ref`, resolved `commit_sha`, runtime version, entrypoint and port at deploy time, `status` (`queued` / `checking_out` / `ready` / `failed`), runner, version number, `env_version`, `reason` (`deploy` / `env`) |
+| `runners` (auth) | Hosts, which log in as records: pool, reported arch, CPU and memory, allocatable capacity, labels, heartbeat, private address, WireGuard public key and node address, jail subnet |
+| `edges` | Caddy servers registered by the admin: admin URL, certificates, last applied revision, status |
+| `pool_join_tokens` | One-time tokens that assign a registering runner to a pool |
+| `networks` | Namespace-defined private networks: namespace, name, IP range, VXLAN ID. Services join one through `services.network`; cells record their address. See [networks.md](networks.md). |
+| `volumes` | Persistent ZFS datasets mounted at a directory under `/srv`, pinned to the runner the service runs on. See [Volumes](#volumes). |
+| `domains` | Custom domains and verification status |
+| `deployments` | Checkout and rollout records with status events |
+| `platform_config` | Platform settings, scoped `global` or `runner:<id>`, with a JSON schema per key |
+
+Runners being an auth collection means API rules like `runner = @request.auth.id` limit each runner to its own releases and services.
+
+### Custom logic
+
+- **Deploy:** `POST /api/services/{id}/deploy` (optionally with a `ref`) creates a release in `queued` and assigns its checkout to a runner in the service tier's pool. Later, git push webhooks call the same path.
+- **Placement:** a service's first deploy places it on a runner in its tier's pool (the fresh, ready runner with the fewest cells; later bin-packed by CPU and memory, filtered by labels and volume location). Later deploys keep its cells on that runner, where its checkout and volumes live. v0 puts all of a service's cells on one runner. In v0 there is one pool with one runner, which checks out and runs everything.
+- **Rollout:** once a release is `ready`, the backend points the service at it and creates a new cell for every slot. When a slot's new cell is running and healthy, its old cell is set to stopped; the runner stops it and the cell record is deleted. The deployment succeeds when every slot has a healthy cell of the new release.
+- **Reaper:** marks runners dead after missed heartbeats and moves services without volumes to another runner.
+- **Cron services:** at each scheduled time, a cell is started; the runner stops it when the process exits.
+- **Personal namespaces:** a user-creation hook creates the user's personal namespace (see [namespaces.md](namespaces.md)).
+
+### Internal API
+
+- `GET /internal/watch?kinds=config,routes,desired,releases&since=<version>`: one versioned long-poll feed for runners. Each caller only receives what its identity allows.
+- `GET /internal/tls/ask?domain=`: 200 only for verified domains attached to a web service.
+- Log and metrics query proxies for the console and CLI (see [Observability](#observability)).
+
+Logs and metrics never go into PocketBase's SQLite. Back up the database with Litestream or ZFS snapshots and `zfs send`.
+
+## Deploying from git
+
+Services are deployed from git, not from container images. Each service is tied to one repository, which lives as a working checkout in its own ZFS dataset on every runner that hosts the service. Every cell of the service mounts that live checkout read-only at `/srv`.
+
+**For now there is no build step.** The repository must already contain what the entrypoint runs, for example a statically linked binary for the pool's architecture. Building inside jails is deferred (see [Service builds (later)](#service-builds-later)).
+
+### Runtimes
+
+A **runtime** is the userland a service runs on: a minimal FreeBSD userland plus a language runtime, such as Node.js 24. Runtimes are defined as records in the `runtimes` collection, so operators create and change them live, like tiers and pools. Nothing about a specific runtime is hardcoded in the runner, and angelcloud ships with no runtimes defined. The first one on the dev VM is `none`: `FreeBSD-set-minimal-jail` only, no packages, for services whose repository contains a statically linked binary. `node24` below is an example of a fuller runtime.
+
+Inside the runner, a built runtime version is a read-only ZFS dataset called a *template*. Users only ever see "runtime".
+
+#### Definition (`runtimes`)
+
+| Field | Example (`node24`) | Meaning |
+|---|---|---|
+| `name` | `node24` | Unique; what services select |
+| `base_packages` | `FreeBSD-set-minimal-jail`, `FreeBSD-libexecinfo` | pkgbase packages from `FreeBSD-base` |
+| `packages` | `node24`, `npm-node24` | Packages from `FreeBSD-ports` |
+| `files` | (none) | Extra files written into the template: path, contents, mode |
+| `setup_commands` | (none) | Commands run in a chroot of the template after packages are installed. Operator-only. |
+| `envs` | (none) | Fixed environment variables set for every entrypoint on this runtime, as plain key/value pairs with no templating. Set by the operator, not by users. |
+| `smoke_tests` | `node --version`, `node -e "require('node:https')"` | Must pass in a throwaway jail before a version is published |
+| `pools` | `aarch64` | Runner pools to build it for |
+| `audit_policy` | (operator's choice) | What a known vulnerability in `pkg audit` does to a runtime version build: `warn` or `fail` |
+| `enabled` | yes | Disabled runtimes can't be chosen for new services; existing releases keep running |
+
+Every runtime gets the same platform invariants, which are not configurable per runtime: the `svc` user (uid 1000, home `/home/svc`), the repository at `/srv`, the `/var/run` and `/var/log/angel` mount points, `/etc/resolv.conf` pointing at `100.96.0.53`, and baked-in ldconfig hints.
+
+A hook validates records before they are saved (package name syntax, env names, known pools) and computes a `definition_hash` over the fields that affect the template.
+
+#### Built versions (`runtime_versions`)
+
+| Field | Meaning |
+|---|---|
+| `runtime`, `pool`, `version` | Version numbers increase per (runtime, pool) |
+| `definition_hash` | Which definition this version was built from |
+| `status` | `queued` / `building` / `ready` / `failed` / `retired` |
+| `snapshot` | `zroot/angelcloud/templates/<runtime>/v<version>@ready` |
+| `freebsd_version`, `osversion` | For example `15.1-RELEASE-p6`, `1501000` |
+| `packages` | Exact installed package versions |
+| `size_bytes`, `audit`, `build_log` | Size, `pkg audit` result, log reference |
+| `built_by`, `built_at` | Runner and time |
+
+Runners write these records; operators read them.
+
+#### Building a version
+
+Builds are level-triggered like everything else: for each enabled runtime and each of its pools, the desired state is "a `ready` version whose `definition_hash` matches the current definition". Saving a changed definition therefore queues a new version; it never touches existing versions or running releases. An operator can also queue a rebuild of an unchanged definition, for example to pick up a security patch.
+
+One runner in the pool builds:
+
+1. **Fresh dataset:** `zroot/angelcloud/templates/<runtime>/v<n>`. Published versions are never modified.
+2. **Packages:** copy the repository signing keys into the root, then `pkg --rootdir <root> -o ABI=<pool ABI> -o OSVERSION=<runner's> install` the `base_packages` from `FreeBSD-base` and the `packages` from `FreeBSD-ports`.
+3. **Platform invariants, `files`, `setup_commands`.**
+4. **ldconfig hints:** `chroot <root> ldconfig -elf /lib /usr/lib /usr/local/lib`. Jails never run `/etc/rc`, so without this node can't find its libraries.
+5. **Clean up:** remove the package cache and repository catalogues; keep the pkg database for auditing.
+6. **Validate:**
+   - `ldd` on every ELF file under `/usr/local`; any missing library fails the build. Ports assume a full base system: `node24` needs `libexecinfo.so.1`, which the minimal jail set lacks, and package dependencies don't say so.
+   - The `smoke_tests` in a throwaway jail with no network.
+   - `pkg --rootdir <root> audit -F`, handled per `audit_policy`.
+7. **Publish:** snapshot `@ready`, `readonly=on`, and mark the `runtime_versions` record `ready` with its package list, size and audit result.
+
+On the dev VM, `node24` is 357 MB (npm pulls in Python for node-gyp).
+
+#### Rules
+
+- **Never newer than the kernel.** A runtime version's `osversion` must not exceed the runner's kernel (`uname -K`): an older userland on a newer kernel works, the reverse breaks. The scheduler enforces this. When hosts move to a new FreeBSD release, existing versions keep running and new versions are built for the new release.
+- **Build once per pool, then copy.** Package repositories change (quarterly updates), so building the same definition on two runners can give different bytes. Other runners in the pool receive the version with `zfs send … | zfs recv` over WireGuard, so every runner in a pool has identical templates.
+- **Releases pin a version.** A release records the exact `runtime_versions` record it runs on. New versions never change running releases.
+- **Moving services forward:** the console flags services on outdated versions, or versions with known vulnerabilities from a daily `pkg audit` of every version in use. "Upgrade" redeploys the current commit on the newest version; operators can trigger it across the fleet. (Once service builds exist, this becomes a real rebuild, because native modules may need recompiling.)
+- **Retention:** keep every version a release still references; destroy the rest.
+
+### Service code settings
+
+| Field | Default | Meaning |
+|---|---|---|
+| `repo_url` | (required) | An `https://` git URL, nothing else (no `git://`, `ssh://` or scp-style). A private repository embeds an access token: `https://user:token@host/repo.git`. |
+| `ref` | `main` | Branch or tag to deploy. Resolved to a commit SHA at deploy time. |
+| `root_dir` | `/` | The working directory, for monorepos ("Working directory" in the console); the entrypoint runs in `/srv/<root_dir>`. |
+| `runtime` | (operator default, if set) | Which runtime to run on, for example `none`. |
+| `entrypoint` | (required) | The command that starts the service, for example `./bin/server`. Runs exactly as given. |
+| `port` | `3000` | The port a `web` service listens on. Every jail has its own IP, so all services can use the same port. |
+
+### Release flow
+
+```
+release queued
+  → runner (on the host, unprivileged), in repos/<service> (git clone the first time):
+      git fetch, resolve ref to a commit SHA, git checkout --force <sha>,
+      git clean -ffdx (excluding volume mount points), recreate volume mount points
+      release = ready
+    failure (unreachable repository, bad token, unknown ref, quota): release = failed,
+      with a plain-language reason; the full error goes to the runner's log
+  → new cells on that runner roll in, slot by slot
+```
+
+- **`/srv` is the live repository.** Every cell mounts `repos/<service>` read-only at `/srv` with nullfs, `.git` included. `root_dir` is relative to it. Files in it can be executed (the entrypoint binary), but setuid bits are ignored (`setuid=off`).
+- **A deploy changes the files under running cells.** A process already running keeps the binary it started with (git replaces files rather than rewriting them, so the old inode lives on until the process exits), and the new cells that follow the checkout run the new code. An old cell whose process crashes and restarts before it is replaced picks up the new code early.
+- **No rollback.** The platform keeps no old versions of the code. To go back, users revert in git and deploy again.
+- **The binary must match the pool.** A statically linked binary only runs on the architecture it was built for, so a service's tier (and so its pool) decides which binary its repository must contain.
+- **Code and runtime are separate datasets.** Moving a service to a new runtime version only rolls its cells; nothing is checked out again.
+- **Git runs on the host, not in the jail,** so credentials never enter tenant jails and runtimes don't need git installed. Later deploys are an incremental `git fetch`.
+- **HTTPS only, and the URL is never stored on disk.** The checkout has no remote configured: the runner passes the URL to each `git fetch` with credential helpers disabled, so an embedded token never lands in `.git/config`, which every cell can read at `/srv`. Errors are reported and logged with the token replaced by `***`.
+- **Failures are explained, not dumped.** A failed checkout reports a reason the service's owner can act on (authentication failed, repository not found, host unreachable, no such branch). Commands, paths and host names stay in the runner's log.
+- **Open:** a token in `repo_url` is readable by every member of the namespace through the API. Moving it to a write-only secret (like secret env vars) is a follow-up.
+- **Multiple hosts, later:** each runner that hosts the service keeps its own checkout and checks out the same commit SHA, which git guarantees is the same content.
+
+### Service builds (later)
+
+When services need building (npm install, compiling), a deploy gains a build step after checkout: a temporary build jail whose root is the runtime template (read-only), whose `/srv` is the checkout (writable for the build only), and whose home directory is a scratch dataset thrown away afterwards, with egress-only network and its own limits. A runtime could then be split into a slim runtime template and a toolchain dataset (npm's Python, compilers) mounted only into build jails.
+
+## Runner pools and tiers
+
+A **runner pool** is a group of runners with the same specification, most importantly the same CPU architecture. A **tier** is a named cell size that belongs to exactly one pool. A service picks a tier, and the tier decides both how big each of its cells is and which pool they run in.
+
+Both are platform configuration: records in PocketBase that platform operators define and edit live, never constants in code. angelcloud ships with **no pools and no tiers**; the operator creates every one of them.
+
+### Example
+
+An operator could map tiers to pools like this (the `x` sizes are the operator's; the `ax` sizes are whatever the operator sets for that pool):
+
+```
+runner pools      arch
+  x86_64          amd64
+  aarch64         aarch64
+
+tiers   pool      cpu    memory
+  x1    x86_64    0.25   256 MB
+  x2    x86_64    0.5    512 MB
+  x4    x86_64    1      1 GB
+  ax1   aarch64   (operator-defined)
+  ax2   aarch64   (operator-defined)
+  ax4   aarch64   (operator-defined)
+```
+
+### Runner pools
+
+| Field | Meaning |
+|---|---|
+| `name` | Unique, for example `x86_64` |
+| `display_name`, `description`, `sort_order` | How users see the pool: as a **model** they pick before a tier. Users never see `name`, `arch` or capacity, only these (`display_name` falls back to `name`). |
+| `arch` | `machine_arch` as FreeBSD reports it (`uname -p`): `amd64`, `aarch64` |
+| `cpu_overcommit`, `memory_overcommit` | How far the scheduler may oversubscribe a runner's allocatable CPU and memory. `memory_overcommit` is at most `1.0`, so jail memory always fits in RAM. |
+| `reserved` | CPU and memory kept back on every runner for the host, the runner and the ZFS ARC (`vfs.zfs.arc.max`) |
+| `labels` | Free-form, for later placement rules (region, disk type) |
+
+- **Joining a pool:** each pool has join tokens. A new runner registers with a token and is assigned to that token's pool, so the runner's bootstrap file still holds only the backend URL, node ID and credential.
+- **Checked on registration:** the runner reports its `machine_arch`, CPU count and memory. The backend refuses a runner whose architecture doesn't match its pool.
+- **Allocatable capacity** of a runner is its reported CPU and memory minus the pool's `reserved`, multiplied by the pool's overcommit ratios.
+
+**Models.** Users choose where a service runs in two steps: a **model** (a pool, by its display name and description), then a tier within it. `GET /api/platform/models` lists the pools that have at least one enabled public tier and one enabled runtime, each with those tiers (by `sort_order`, then memory) and runtimes, and nothing else about the pool. A service keeps its model: scaling moves between the tiers of the same model.
+
+### Tiers
+
+| Field | Meaning |
+|---|---|
+| `name` | Unique across the platform, for example `x1`, `ax2` |
+| `pool` | The one runner pool this tier runs on |
+| `cpu` | CPUs as a decimal (`0.25` = a quarter of one core) |
+| `memory_mb` | Memory limit |
+| `max_processes`, `max_open_files` | Process and file descriptor limits |
+| `public` | Whether every namespace can use it; non-public tiers must be granted per namespace |
+| `sort_order`, `enabled` | Display order; disabled tiers can't be chosen for new deploys |
+
+**Enforcement with rctl.** The runner turns the tier into rules for each cell's jail:
+
+```
+jail:<jail>:pcpu:deny=25              # cpu 0.25 → 25% of one core
+jail:<jail>:memoryuse:sigkill=256M    # hard memory cap: kill the process that crosses it
+jail:<jail>:memoryuse:devctl=230M     # early warning at 90%, reported to the backend
+jail:<jail>:coredumpsize:deny=0       # crashing processes never write cores into the jail
+jail:<jail>:maxproc:deny=<max_processes>
+jail:<jail>:openfiles:deny=<max_open_files>
+```
+
+**Hosts may have swap, but jails never use it.** FreeBSD has no per-jail "never swap" switch (nothing like Linux's `memory.swap.max=0`), so the guarantee comes from never giving the kernel a reason to page jail memory out:
+
+- **No `memoryuse:deny`.** When a jail exceeds a denied `memoryuse` limit, the kernel shrinks its resident set by paging it out, which on a host with swap means into swap.
+- **The hard cap is `memoryuse:sigkill`.** When the jail's resident memory crosses the tier's memory, the kernel sends SIGKILL to the process that pushed it over, like an OOM killer scoped to the jail. Nothing is paged out. Tested on the dev VM: a process allocating past the cap was killed, the service's own process kept serving, and swap stayed at 0.
+- **Not `swapuse` or `vmemoryuse`.** Both count reserved address space, not memory in use. V8 reserves about 800 MB of address space per Node process, so an idle Express app charged 1.7 GB of `swapuse` while using 238 MB of RAM, and a 256 MB `swapuse` cap stopped Node from starting at all ("Failed to reserve virtual memory for CodeRange").
+- **Jail memory always fits in RAM.** `memory_overcommit` is at most `1.0` for every pool (the pool schema rejects higher values), so the sum of all jails' caps on a runner never exceeds its allocatable memory. The pool's `reserved` memory covers the host, the runner and the ZFS ARC, and the runner sets `vfs.zfs.arc.max` from pool config so the ARC can't grow into jail memory. With no memory pressure, the pagedaemon has no reason to swap jail pages.
+- **Swap stays for the host:** a safety net for host daemons, never capacity for jails. The scheduler never counts swap as allocatable.
+- **Detected if it ever happens.** The runner exports the host's swap-out rate (`vm.stats.vm.v_swappgsout`). Any swap-out while jails are near their caps is an alert, because it means the reservation math above was broken.
+- **When a jail hits its cap,** the killed process exits, `daemon(8)` restarts the entrypoint if it was the one killed, and the runner records the restart with reason `memory_limit` (from the devctl notification and the kill) so the console can suggest a bigger tier.
+- **The cap is per jail, not per process.** Every process in the jail shares it, including helpers like `npm`.
+
+**Runtime specifics** (shown for Node.js, see [Runtimes](#runtimes)):
+
+- **Open:** Node does not see rctl limits and sizes its heap from host memory, so a busy service can grow into the jail's cap and be killed instead of collecting garbage sooner. Telling a runtime its memory budget per tier (for Node, a heap limit such as `--max-old-space-size`) is deferred. A runtime's `envs` are fixed values for now and can't depend on the tier.
+- **`npm run start` costs a whole extra Node process.** npm stays resident as the parent of the real server: on the dev VM, about 100 MB of RSS for npm next to 75 MB for the server, so 177 MB of a 256 MB cap was gone before any request. Entrypoints always come from the service and run exactly as given; runtimes don't define or rewrite them. **Open:** how to steer users away from npm wrappers (for example a console hint suggesting `node server.js`).
+
+### How tiers flow through the platform
+
+- **Disk is separate from tiers.** A tier sets CPU, memory and process limits only. A service's disk is the volumes it creates, each with its own size, so a small tier can have a large volume.
+
+- **Services** choose a `tier`. An operator may set a default tier in `platform_config`; without one, every service must pick a tier explicitly.
+- **Placement:** a service's cells go only to ready runners in the tier's pool, within each runner's allocatable CPU and memory.
+- **Changing tier within a pool** (`x1` → `x4`) reuses the existing release: it's a rollout with new limits.
+- **Changing tier across pools** (`x2` → `ax2`) changes the architecture, so the repository must contain a binary for the new one.
+- **Editing a tier** doesn't change running cells. Each cell stores the CPU, memory and limits it was placed with, so the scheduler's accounting stays correct. New values apply on the next rollout, and operators get a "roll out tier change" action to apply them to every service on that tier.
+- **Runtimes** are built per pool (see [Runtimes](#runtimes)), so every pool has versions for its own architecture.
+- **Namespaces** can use all public tiers; quotas can restrict a namespace to certain tiers or cap its total CPU and memory (see [namespaces.md](namespaces.md#how-namespaces-flow-through-the-platform)).
+
+## Runner
+
+A Go agent on every FreeBSD host.
+
+```
+every 5s, or immediately when nudged:
+  desired := GET /internal/watch (desired, config, releases)
+  actual  := jls + zfs list + local state
+  diff → check out queued releases, create / start / stop / destroy jails, rewrite config files
+  PATCH release status, actual_state, ip, port, ready_at
+```
+
+- **Isolation and limits:**
+
+| Concern | Mechanism |
+|---|---|
+| Network | VNET jails: one routed `epair` (a /31) for the platform network (edge in, NAT out, no jail-to-jail), plus one on its network's IP-less bridge if the service is in a network. See [Networking](#networking). |
+| CPU, memory, processes, files | `rctl` rules derived from the service's tier (`kern.racct.enable=1` in loader.conf) |
+| Swap | Hosts may have swap; jails never use it (see [Tiers](#tiers)) |
+| Disk | Not part of the tier. Jail roots are read-only, so the only disk a service writes is its volumes, each sized on its own (`refquota`). Repository datasets have a platform limit. |
+| Hardening | `enforce_statfs=2`, `children.max=0`, no `allow.raw_sockets`, minimal devfs ruleset, `securelevel=2`, no core dumps |
+
+- **Lifecycle:** the jail starts `daemon(8)`, which runs the entrypoint as `svc` with `sh -c '<entrypoint>'` in `/srv/<root_dir>`, restarts it if it crashes, and writes stdout and stderr to a log file the runner tails from the host side. On the dev VM a new jail answered HTTP in under a second, and stop plus destroy took about a second.
+- **Readiness:** a TCP check on `port`, or an HTTP check on the health path for `web` services.
+- **Jails share the host kernel.** For untrusted tenants, add a bhyve driver later behind the same create/start/stop/destroy interface.
+
+### Jail driver
+
+**Decision:** the runner drives `jail(8)`, `zfs(8)`, `ifconfig`, `rctl` and `pfctl` directly. It does not use a jail manager such as Bastille or pot at runtime.
+
+The runner renders one `jail.conf` file per cell, the same pattern the backend uses to render Caddy JSON:
+
+```
+# /var/db/angel/jails/<cell>.conf   (generated by the runner)
+c<cell>g<n> {                                       # jail name: cell ID plus start generation
+  path = "/zroot/angelcloud/jails/<cell>-g<n>";
+  host.hostname = "<service name>";
+  persist;
+  vnet; vnet.interface = "aj12b";
+  mount.devfs; devfs_ruleset = 10;
+  mount.fstab = "/var/db/angel/jails/<cell>.fstab";       # nullfs: /srv (ro); /var/log/angel, /var/run (rw, root-only)
+  enforce_statfs = 2; children.max = 0; securelevel = 2;
+  allow.raw_sockets = 0; allow.mount = 0; allow.chflags = 0; allow.mlock = 0; ...
+  exec.clean;
+  exec.created    = "/bin/sh /var/db/angel/jails/<cell>.rctl";     # host side, before exec.start
+  exec.start      = "/bin/sh /var/run/start.sh";      # network setup, load the env file, daemon(8) runs the entrypoint as svc
+  exec.stop       = "/bin/sh /var/run/stop.sh";       # SIGTERM to daemon(8), which forwards it
+  stop.timeout    = 30;
+  exec.poststop   = "/sbin/ifconfig aj12a destroy";   # host side
+  exec.consolelog = "/var/log/angel/<service>/console.log";
+}
+```
+
+Everything else is a small set of commands: `zfs clone/snapshot/destroy/set`, `ifconfig epair create`, `jail -f <file> -c/-r`, `rctl -a`, and `pfctl -a angel/<jail> -f -`. All of it sits behind the driver interface, with a fake driver for tests. `runner/spike/` has working shell versions of every step.
+
+**Read-only root.** A jail's root is a clone of its runtime template with `readonly=on`, and its `/srv` is the service's live checkout, mounted read-only with nullfs (see [Storage](#storage)). Writable places inside the jail are only mounts from the host:
+
+| Path in jail | Source on host | Mode | For |
+|---|---|---|---|
+| `/srv` | `repos/<service>` | ro | The service's repository, shared by its cells |
+| `/srv/<path>` | the volume's dataset | rw, owned by `svc` | Service data |
+| `/var/log/angel` | `/var/log/angel/<cell>` | rw, root-only | `daemon(8)` output |
+| `/var/run` | `/var/run/angel/<cell>` (tmpfs) | rw, root-only | Start/stop scripts, the env file, `daemon(8)` pid files |
+
+**Open:** scratch space for the service itself (`/tmp`). tmpfs inside the jail isn't charged to the jail's memory by rctl, so it would need a fixed `size=` limit counted at placement; the alternative is a small per-jail dataset with a platform-set quota.
+
+Driver rules learned from the spike:
+
+- **Always use a conf file, for every jail.** `jail -r` only unmounts what the conf file it's given declares; a jail created from command-line parameters leaves devfs mounted and the dataset busy.
+- **`exec.created` runs before `exec.start`**, so rctl limits are in place before the entrypoint's first instruction.
+- **Only set parameters the kernel knows.** `allow.vmm` doesn't exist on arm64 without the vmm module, and `jail` refuses unknown parameters. The runner checks `sysctl security.jail.param` before rendering.
+- **Restarts never wait for the old jail.** A removed VNET jail stays "dying" while its TCP connections time out (about a minute on the dev VM), and keeps its dataset busy until then. Each start of a cell's jail is a new generation with its own jail name and dataset (`<cell>-g<n>`); the old dataset is destroyed on a later pass once the old jail is gone. Waiting instead cost a minute of downtime per redeploy on the dev VM.
+- **Flush anchors with `pfctl -a <anchor> -F rules`.** `-F all` exits non-zero on an anchor.
+
+Why not Bastille (or pot):
+
+- **A second source of truth.** Bastille keeps its own state under `/usr/local/bastille/jails/<name>/`. The runner would have to reconcile against that as well as the backend, and handle drift between them.
+- **A different jail model.** Our jails are clones of a runtime template with the service's checkout mounted at `/srv`. Bastille creates thin or thick jails from a FreeBSD release; fitting our model means empty jails plus our own dataset, mount and network handling, leaving Bastille as a thin wrapper around `jail -c`.
+- **Shell-script interface.** The runner would parse text output that can change between versions, and concurrent starts are not guaranteed safe.
+- **Two owners of pf.** Bastille's `rdr` manages its own pf anchors, which would conflict with our per-jail anchors and namespace isolation.
+- **It doesn't cover the hard parts.** Entrypoint supervision, log capture, readiness, and config mounts are ours to write either way.
+
+What we take from Bastille:
+
+- **The shape of a runtime definition.** The `runtimes` fields (packages, files, setup commands) mirror a Bastillefile's `PKG`, `CP` and `CMD` steps, stored as a PocketBase record instead of a file.
+
+## Storage
+
+Everything a runner stores lives in ZFS under one prefix, **`zroot/angelcloud`** by default (the pool and prefix come from the runner's bootstrap file, since pools aren't always called `zroot`). Datasets are named by record ID, never by name, so renaming a service or namespace never touches ZFS.
+
+```
+zroot/angelcloud                                   compression=zstd, atime=off, setuid=off (inherited)
+├── templates/<runtime>/v<n>@ready                 runtime versions: the jail root userland, read-only
+├── repos/<service>                                live git checkout of the service's repository, written by the runner on the host,
+│                                                  nullfs-mounted read-only at /srv in every cell of the service
+├── jails/<cell>-g<n>                              clone of templates/<runtime>/v<n>@ready, readonly=on: a cell's jail root (one per start)
+└── volumes/<namespace>/<volume>                   a volume, mounted read-write at /srv/<path>
+```
+
+- **Jails cost nothing to create.** A jail's root is a clone, so it takes no space until something writes, and nothing can write because it is read-only. Its `/srv` is a nullfs mount of the shared checkout, not a copy.
+- **Who writes what:** the runner writes `templates` and `repos`. Services only ever write their `volumes`.
+- **Limits:** each `repos` dataset gets a platform-set `refquota` from `platform_config`, so a huge repository can't fill the pool. This is a platform limit, not part of a tier.
+- **Volumes:** each volume's `refquota` is its size. Each namespace's parent dataset, `volumes/<namespace>`, gets a `quota` equal to the namespace's volume total on that runner, so ZFS enforces the namespace quota locally on top of the backend's global check. Snapshots of a volume count against the namespace parent, not the volume's own `refquota`.
+- **Open decisions for volumes:** reserving the full size up front (`refreservation`) or thin provisioning; `noexec` on volume mounts; per-volume `recordsize`; native encryption per namespace with the key held by the backend; snapshot schedule and user-facing restores; and whether deleted volumes wait out a grace period before being destroyed.
+
+## Volumes
+
+**The jail root is mounted read-only**, and so is `/srv`, the service's live git checkout. A service can only write to its volumes. A **volume** is persistent storage the user creates and mounts at a directory inside their repository, for example `uploads` → `/srv/uploads`.
+
+- **Storage:** a ZFS dataset `zroot/angelcloud/volumes/<namespace>/<volume>` on one runner, with `refquota` set to the volume's size, owned by `svc` (see [Storage](#storage)). Volume sizes count toward the namespace's quota.
+- **Mounting:** the runner adds a read-write nullfs line to the jail's fstab, mounting the dataset at `/srv/<path>` inside the jail. Mount points live in the shared checkout: after every checkout the runner recreates them (and excludes them from `git clean`). If the repository tracks files at that path, the volume hides them; the console warns about it. The volume mount sits on top of the jail's own nullfs mount of `/srv`.
+- **Path rules:** relative to `/srv`, normalized, no `..`, not `/srv` itself, and no volume nested inside another.
+- **No symlinks on the path.** fstab mounts are resolved on the host. If the repository contained `uploads -> /etc`, mounting at `<jail root>/srv/uploads` would follow the link on the host and mount over the host's `/etc`. Before mounting, the runner checks every component of the target path with `lstat` and refuses to start the jail if any is a symlink or leaves the jail root.
+- **One cell per volume.** Two cells never mount the same volume read-write. A service with a volume gets one volume per slot: slot 0's cell always gets volume 0, across deploys and restarts.
+- **Pinned placement.** A volume lives on the runner where it was created, so its slot's cell always runs there. If that runner is dead, the cell waits for it (or for a restore) instead of moving.
+- **Rollouts stop before they start.** A slot's new cell needs the old cell's volume, so for services with volumes the old cell stops first: a short gap per slot instead of the usual overlap.
+- **Snapshots and backups:** periodic ZFS snapshots per volume, on a schedule from `platform_config`. Later: `zfs send` backups, and moving a volume to another runner over WireGuard.
+
+## Configuration
+
+### Platform components
+
+- Each daemon gets only a bootstrap file, for example `/usr/local/etc/angelcloud/runner.conf`, passed with `-c`: backend URL, node ID, credential path.
+- Everything else comes from `platform_config` through `/internal/watch`. Components validate a new version against its schema, apply it live, and keep it on disk as last-known-good. Invalid versions are rejected and reported as status.
+- **Unavoidable env var:** PocketBase's `--encryptionEnv` takes the name of an environment variable holding its settings encryption key. rc.d fills it from a 0400 file. Our own secrets master key is read from a file directly.
+
+### Services: environment variables
+
+Services are configured the way Heroku, Fly and Render do it: with **environment variables**, read by the app at startup (`os.Getenv`, `process.env`).
+
+- **One set per service,** stored in the `env_vars` collection and edited as a whole: `PUT /api/services/{id}/env` replaces the set at once, so several changes are one change.
+- **Secrets are variables too.** A variable marked secret is write-only: its value lives in a hidden field, the API never returns it, and the console shows `••••`. Encryption at rest comes later.
+- **Every change is a release.** Like `heroku config:set`, changing the variables makes a new release of the running code (same commit, `reason: env`) and rolls the cells onto it without downtime. There is no reload-in-place: a process sees its environment once, at start.
+- **The platform's variables always win:** `PORT`, `ANGEL_SERVICE_NAME`, `ANGEL_RELEASE_VERSION`, `ANGEL_GIT_COMMIT`, `ANGEL_CELL_ID`, `ANGEL_CELL_SLOT`, and the account basics (`HOME`, `USER`, `PATH`, `SHELL`). Names starting with `ANGEL_`, and those, are refused for user variables. Precedence: runtime `envs` < user variables < platform variables.
+- **Delivery into the jail:** the runner writes the complete environment to an env file in the cell's private directory on host tmpfs (never ZFS), mounted at `/var/run` inside the jail and readable by root only. The jail's start script loads it and starts the entrypoint under `daemon(8)` as `svc`, so the process gets the variables in its environment but can't read the file. Tested on the dev VM, including a secret.
+
+## Networking
+
+### WireGuard between hosts
+
+- Every host (backend, edge, runners) runs in-kernel `wg(4)` as `wg0`, over the private network (UDP 51820). All traffic between hosts goes through it: edge to jails, runners to the backend, the backend to Caddy's admin API, live log tails, `zfs send` of releases, and network traffic between hosts (VXLAN).
+- **Keys stay on their host.** Each node generates its WireGuard private key locally on first start and publishes only the public key, endpoint and node address on its `runners` (or edge/backend) record.
+- **Peers come from the watch feed.** Each node receives the current peer list through `/internal/watch` and applies changes live with `wg set`, so adding or removing a host needs no manual config.
+- **Routing is WireGuard's own.** A peer's `AllowedIPs` are its node address plus, for runners, its jail subnet. That gives every host a route to every jail with no static routes.
+- pf accepts UDP 51820 only from known peers' private addresses. Runner-to-backend traffic stays HTTPS with each node's credential, even inside the tunnel.
+- In v0 there is a single host, so `wg0` has no peers and is optional.
+
+### Address plan
+
+The platform network uses **`100.64.0.0/10`** (shared address space), so tenants can use all of RFC 1918 for their own networks.
+
+| Range | Use |
+|---|---|
+| `100.64.0.0/16` | Node addresses on `wg0`, one per host |
+| `100.96.0.0/11` | Jail subnets: one /24 per runner, stored on its `runners` record, split into one /31 per jail (126 jails per /24) |
+| `100.96.0.53/32` | The jail DNS resolver, on `lo1`, the same address on every runner |
+
+Tenants may not create networks inside `100.64.0.0/10`.
+
+### Platform network (every jail)
+
+Each jail gets a **routed point-to-point link**: an `epair` whose host side and jail side share a /31 from the runner's platform subnet (for example host `100.96.1.22`, jail `100.96.1.23`). The host side is the jail's default gateway. There is no bridge on the platform network.
+
+Why routed and not bridged: on a bridge, traffic the host routes (to the host itself, to the private network, to the internet) arrives on the bridge interface, not on the jail's own member interface. Per-jail pf rules then only ever see jail-to-jail frames, and the spike showed jails reaching the host's SSH and the LAN despite the rules. With one routed link per jail, every packet a jail sends arrives "in on" that jail's own interface.
+
+- **Ingress:** only the edge, to the service's port.
+- **Egress through NAT** on the host's external interface, so services can reach the internet (package registries, external APIs).
+- **No private destinations:** RFC 1918, link-local, `100.64.0.0/10` (other jails, other hosts, the backend) and the host itself are blocked by pf. The only exception is DNS to the resolver at `100.96.0.53`, which `local_unbound` serves on every runner.
+- **Jails never talk to each other on the platform network,** whether they belong to the same namespace or not.
+- **Anti-spoofing with `urpf-failed`.** A packet whose source address doesn't route back out the interface it arrived on is dropped. Root inside a jail can add another jail's address to its interface, but that traffic goes nowhere.
+- **Optional static egress IP per namespace:** one pf NAT rule maps a namespace's jails to a dedicated public address.
+
+pf layout. Shared policy lives in the main ruleset, because tables defined there are not visible from inside anchors (the spike's first version referenced `<private>` from per-jail anchors and blocked nothing):
+
+```
+nat on $ext_if from 100.96.0.0/11 to any -> ($ext_if)  # every runner's cell range, so the file is the same on every host
+pass all                                              # host traffic
+block log on angel                                    # default deny on every jail's interface (group "angel")
+block in quick log on angel from urpf-failed          # anti-spoofing
+pass  in quick on angel proto { udp tcp } to 100.96.0.53 port 53
+block in quick log on angel to <private>
+anchor "angel/*"                                      # per-jail: allow egress, allow the edge to the service port
+```
+
+**`pf.conf` is installed once per host and never changes.** Its only host-specific value is the outbound interface. The backend never touches pf; the runner loads each cell's rules into its own `angel/<jail>` anchor when the cell starts and flushes them when it stops, and those anchors survive a reload of `pf.conf`. Network bridges and their interfaces are in a separate group, `angelnet`, which the `angel` rules don't touch. The install steps and the file itself are in the runner repository (`README.md`, `etc/pf.conf`).
+
+All of these checks passed on the dev VM: edge to service, DNS, internet through NAT, and blocked traffic to another jail, the jail's own gateway, the host's external address, the LAN, and from a spoofed source.
+
+### Networks (namespace-defined)
+
+A namespace can create private **networks** for its services: one name and one RFC 1918 IP range each, overlapping other namespaces' ranges freely. A service joins at most one network; its cells get an extra interface on a host-only bridge (no host IP, so tenant ranges never enter the host's routing table) and reach each other by `<service>.<network>.internal`, answered per network by the jail resolver. Across hosts, VXLAN over WireGuard joins the bridges. Full design: [networks.md](networks.md).
+
+## Observability
+
+### Logs: Quickwit
+
+```
+jail stdout/stderr → runner (adds namespace/service/release labels)
+  → local NDJSON spool → Vector → Quickwit (_bulk or native ingest API)
+```
+
+| Index | Contents |
+|---|---|
+| `service-logs` | `timestamp` (fast), `namespace_id`, `service_id`, `release`, `runner`, `stream` (`stdout` / `stderr`), `level`, `message` |
+| `edge-access` | Caddy JSON access logs |
+| `platform` | backend and runner logs, Caddy logs |
+
+- `namespace_id` and `service_id` are tag fields. Retention is set per index. `commit_timeout_secs` around 5–10 for near-real-time search.
+- Users never query Quickwit directly. `GET /api/services/{id}/logs?q=` checks access, then adds `service_id:<id>` to the query as an AST node (never string concatenation) and forwards it.
+- **Live tail bypasses Quickwit:** console SSE → backend → the runner's tail stream over WireGuard. Quickwit is for history.
+- Storage starts as `file://` on a ZFS dataset with the file-backed metastore. Later: S3-compatible storage (MinIO or Garage) and a Postgres metastore.
+- **Risk:** Quickwit publishes no FreeBSD binaries. Try a source build early; fall back to a small Linux VM joined to the WireGuard network.
+
+### Metrics: VictoriaMetrics
+
+```
+each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
+  scrapes: node_exporter, runner /metrics (per-jail rctl usage, checkout durations), caddy /metrics (per_host),
+           quickwit, backend, service /metrics (optional, declared per service)
+```
+
+- vmagent discovers jails through `http_sd_configs` pointed at the local runner, so deploys never rewrite scrape config.
+- Tenant isolation: the backend proxies queries and adds `extra_label=namespace_id=<id>` (or `service_id`) to every request.
+- Later: vmalert, with user-defined alert rules stored in PocketBase.
+
+## Deploy flow
+
+1. The user clicks Deploy in the console (or calls `POST /api/services/{id}/deploy`). The backend creates a `queued` release and a deployment.
+2. The runner fetches the repository into `repos/<service>` and checks out the commit `ref` resolves to.
+3. With the release `ready`, the backend points the service at it and creates a new cell for every slot.
+4. For each new cell, the runner clones the runtime template, mounts the checkout at `/srv`, writes the env file, creates the VNET jail, applies rctl and pf, and starts the entrypoint under `daemon(8)`.
+5. The health check passes and the runner reports the cell `running` and ready.
+6. The backend stops the old cell in that slot, and its edge reconciler loads the new set of upstreams into each Caddy (Caddy retries another cell if one stops first).
+7. The deployment succeeds once every slot has a healthy cell of the new release.
+
+Changing environment variables follows the same path from step 3, with a release of the same commit.
+
+## MVP order
+
+1. One host (the dev VM is FreeBSD 15.1 on arm64): backend, one `aarch64` runner pool with the tiers the operator defines for it, the `runtimes` collection and runtime builds, starting with a minimal `none` runtime (base system only, no build command, so releases skip the build step), git checkouts, file-based config injection, the watch endpoint, a release becoming a running jail.
+2. load-balancer: admin-installed Caddy registered by URL, the backend's edge reconciler, wildcard certificate, `tls/ask`.
+3. frontend: sign in, namespaces, services, deploy, cells and scaling, environment variables, live logs.
+4. Observability: Quickwit search and VictoriaMetrics charts.
+5. Private repositories (deploy keys), git push webhooks, CLI.
+6. Multiple hosts and pools (for example an `x86_64` pool): WireGuard between hosts, scheduler, `zfs send` of releases, heartbeats and rescheduling.
+7. Networks: single host first, then VXLAN over WireGuard across hosts (see [networks.md](networks.md)).
+8. More runtimes, a slim runtime/toolchain split, volumes, custom domains, scale-to-zero, per-network firewall rules, bhyve tier.
+
+## Open decisions
+
+- IPv6 for the platform network and networks (IPv4 only for now).
+- Tenant trust level: jails only, or bhyve from the start.
