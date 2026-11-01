@@ -116,7 +116,7 @@ Field-level schemas and access rules: [collections.md](collections.md).
 | `env_vars` | A service's environment variables: key, value, secret flag, and a hidden `secret_value`. Written only through `PUT /api/services/{id}/env`. |
 | `runtimes` | Operator-managed runtime definitions: packages, files, setup commands, envs, smoke tests, pools. See [Runtimes](#runtimes). |
 | `runtime_versions` | Built runtime versions per pool, written by runners: version, definition hash, status, snapshot, FreeBSD version, packages, audit |
-| `runner_pools` | Platform-managed: name, arch, overcommit ratios, reserved capacity, labels, join tokens. See [Runner pools and tiers](#runner-pools-and-tiers). |
+| `runner_pools` | Platform-managed: name, overcommit ratios, reserved capacity, labels, join tokens. See [Runner pools and tiers](#runner-pools-and-tiers). |
 | `tiers` | Platform-managed: name, pool, CPU, memory, process and file limits, public flag, order, enabled. Disk is not part of a tier. |
 | `releases` | Service, `ref`, resolved `commit_sha`, runtime version, entrypoint and port at deploy time, `status` (`queued` / `checking_out` / `ready` / `failed`), runner, version number, `env_version`, `reason` (`deploy` / `env`) |
 | `runners` (auth) | Hosts, which log in as records: pool, reported arch, CPU and memory, allocatable capacity, labels, heartbeat, private address, WireGuard public key and node address, jail subnet |
@@ -270,7 +270,7 @@ Both are platform configuration: records in PocketBase that platform operators d
 An operator could map tiers to pools like this (the `x` sizes are the operator's; the `ax` sizes are whatever the operator sets for that pool):
 
 ```
-runner pools      arch
+runner pools      runners' architecture
   x86_64          amd64
   aarch64         aarch64
 
@@ -288,14 +288,13 @@ tiers   pool      cpu    memory
 | Field | Meaning |
 |---|---|
 | `name` | Unique, for example `x86_64` |
-| `display_name`, `description`, `sort_order` | How users see the pool: as a **model** they pick before a tier. Users never see `name`, `arch` or capacity, only these (`display_name` falls back to `name`). |
-| `arch` | `machine_arch` as FreeBSD reports it (`uname -p`): `amd64`, `aarch64` |
+| `display_name`, `description`, `sort_order` | How users see the pool: as a **model** they pick before a tier. Users never see `name`, the architecture or capacity, only these (`display_name` falls back to `name`). |
 | `cpu_overcommit`, `memory_overcommit` | How far the scheduler may oversubscribe a runner's allocatable CPU and memory. `memory_overcommit` is at most `1.0`, so jail memory always fits in RAM. |
 | `reserved` | CPU and memory kept back on every runner for the host, the runner and the ZFS ARC (`vfs.zfs.arc.max`) |
 | `labels` | Free-form, for later placement rules (region, disk type) |
 
 - **Joining a pool:** each pool has join tokens. A new runner registers with a token and is assigned to that token's pool, so the runner's bootstrap file still holds only the backend URL, node ID and credential.
-- **Checked on registration:** the runner reports its `machine_arch`, CPU count and memory. The backend refuses a runner whose architecture doesn't match its pool.
+- **One architecture per pool, set by its runners:** a service's binary has to run on every runner its cells can land on. Operators don't enter it: each runner reports its `machine_arch` (`uname -p`), CPU count and memory when it registers, the first runner sets the pool's architecture, and the backend refuses a runner whose architecture differs from the pool's other runners.
 - **Allocatable capacity** of a runner is its reported CPU and memory minus the pool's `reserved`, multiplied by the pool's overcommit ratios.
 
 **Models.** Users choose where a service runs in two steps: a **model** (a pool, by its display name and description), then a tier within it. `GET /api/platform/models` lists the pools that have at least one enabled public tier and one enabled runtime, each with those tiers (by `sort_order`, then memory) and runtimes, and nothing else about the pool. A service keeps its model: scaling moves between the tiers of the same model.

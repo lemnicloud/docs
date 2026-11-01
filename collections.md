@@ -29,7 +29,7 @@ Hooks: on create, creates the user's personal namespace and owner membership in 
 | `name` | text, unique | |
 | `pool` | → runner_pools | Set from the join token at registration |
 | `status` | select | `registering`, `ready`, `draining`, `dead` |
-| `machine_arch` | text | Reported (`uname -p`); must match the pool's `arch` |
+| `machine_arch` | text | Reported (`uname -p`); must match the pool's other runners |
 | `osversion` | number | Reported kernel version (`uname -K`) |
 | `cpu_count`, `memory_bytes` | number | Reported |
 | `allocatable_cpu`, `allocatable_memory` | number | Computed from the pool's `reserved` and overcommit ratios |
@@ -83,7 +83,6 @@ Writable by platform operators only.
 | `display_name` | text | Shown to users as the model name; falls back to `name` |
 | `description` | text | One line shown under the model name |
 | `sort_order` | number | Order of models in the console |
-| `arch` | text | `amd64`, `aarch64` |
 | `cpu_overcommit` | number | |
 | `memory_overcommit` | number | At most `1.0`, enforced by a hook (jail memory must fit in RAM) |
 | `reserved_cpu`, `reserved_memory` | number | Kept back on every runner for the host, runner and ZFS ARC |
