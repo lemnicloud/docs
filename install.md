@@ -44,7 +44,7 @@ service angelcloud_backend start
 angelcloud-backend superuser upsert you@example.com '<a strong password>' --dir /var/db/angelcloud/pb
 ```
 
-The console is at `http://<host>:3000/app/` and the operator dashboard at `http://<host>:3000/_/`.
+The console is at `http://<host>:3000/app/`. PocketBase is at `http://<host>:3000/_/`.
 
 The backend listens on plain HTTP on all interfaces by default (`angelcloud_backend_http="0.0.0.0:3000"`). Restrict it, or put it behind TLS, before using it for anything real.
 

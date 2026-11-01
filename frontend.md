@@ -46,8 +46,7 @@ frontend/
   - **Namespace switcher** at the top: a dropdown of the user's namespaces (personal and shared) with "Create namespace", hidden when `GET /api/platform/info` says `namespace_creation` is off.
   - **Navigation** for the current namespace: Services, Activity, Members, Settings.
   - **Verification notice** under the header while the user's account isn't verified: they can look around, and creating or deploying waits for an administrator. While it shows, the console re-reads the account every 30 seconds, so it goes away on its own once an operator verifies them. Refused writes show the backend's message in a toast.
-  - **Footer:** a link to the operator dashboard (PocketBase at `/_/`).
-- **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the **account menu**: an avatar that opens a popover with the handle and email, the personal namespace, the operator dashboard, a theme submenu (light, dark, system) and sign out.
+- **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the **account menu**: an avatar that opens a popover with the handle and email, the personal namespace, a theme submenu (light, dark, system) and sign out.
 
 ## Routes
 
@@ -121,7 +120,7 @@ On a service's **Settings** tab, a **Volumes** card lists its attached volumes w
 
 ## Voice
 
-The console speaks about services, not machines. User-facing text never mentions the operating system, jails, ZFS, IP addresses, runner names or other infrastructure; operators see those in the operator dashboard and logs. Copy is short and direct, in the tone of a professional product, not a tutorial: no numbered steps, no explaining what the platform does internally. Errors say what went wrong and what to do about it.
+The console speaks about services, not machines. User-facing text never mentions the operating system, jails, ZFS, IP addresses, runner names or other infrastructure; operators see those in PocketBase at `/_/` and in the logs. Copy is short and direct, in the tone of a professional product, not a tutorial: no numbered steps, no explaining what the platform does internally. Errors say what went wrong and what to do about it.
 
 ## Design system
 
