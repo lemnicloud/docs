@@ -174,6 +174,7 @@ Inside the runner, a built runtime version is a read-only ZFS dataset called a *
 | `audit_policy` | (operator's choice) | What a known vulnerability in `pkg audit` does to a runtime version build: `warn` or `fail` |
 | `enabled` | yes | Disabled runtimes can't be chosen for new services; existing releases keep running |
 | `display_name`, `description`, `icon`, `sort_order` | `Node.js 24`, `Node.js 24 LTS with npm`, an SVG | What users see on the runtime card when they create a service. Presentation only: not part of the definition hash |
+| `example_entrypoint` | `node server.js` | The Entrypoint input's placeholder when this runtime is selected. Presentation only |
 
 Every runtime gets the same platform invariants, which are not configurable per runtime: the `svc` user (uid 1000, home `/home/svc`), the repository at `/srv`, the `/var/run` and `/var/log/angel` mount points, `/etc/resolv.conf` pointing at `100.96.0.53`, and baked-in ldconfig hints.
 

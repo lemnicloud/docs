@@ -120,6 +120,7 @@ Users can read enabled tiers they are allowed to use.
 | `description` | text | One line under it |
 | `icon` | file | SVG, PNG or WebP, up to 256 KB; the console shows a neutral icon without one |
 | `sort_order` | number | Order of the runtime cards |
+| `example_entrypoint` | text | A typical command, for example `bun server.ts`; the Entrypoint input's placeholder when this runtime is selected |
 | `base_packages` | json | pkgbase packages from `FreeBSD-base` |
 | `packages` | json | Packages from `FreeBSD-ports` |
 | `files` | json | Path, contents, mode |
@@ -131,7 +132,7 @@ Users can read enabled tiers they are allowed to use.
 | `enabled` | bool | |
 | `definition_hash` | text | Computed by a hook over the fields that affect the template |
 
-Users can read enabled runtimes. `display_name`, `description`, `icon` and `sort_order` are presentation only: changing them never queues a build.
+Users can read enabled runtimes. `display_name`, `description`, `icon`, `sort_order` and `example_entrypoint` are presentation only: changing them never queues a build.
 
 ### `runtime_versions` · v0
 
