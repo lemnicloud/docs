@@ -32,7 +32,7 @@ Hooks: on create, creates the user's personal namespace and owner membership in 
 | `machine_arch` | text | Reported (`uname -p`); must match the pool's other runners |
 | `osversion` | number | Reported kernel version (`uname -K`) |
 | `cpu_count`, `memory_bytes` | number | Reported |
-| `allocatable_cpu`, `allocatable_memory` | number | Computed from the pool's `reserved` and overcommit ratios |
+| `allocatable_cpu`, `allocatable_memory` | number | The runner's reported CPUs and memory times the pool's overcommit ratios |
 | `jail_subnet` | text | Its /24 from `100.96.0.0/11`, split into a /31 per cell |
 | `private_address` | text | Address on the private network |
 | `labels` | json | |
@@ -84,8 +84,7 @@ Writable by platform operators only.
 | `description` | text | One line shown under the model name |
 | `sort_order` | number | Order of models in the console |
 | `cpu_overcommit` | number | |
-| `memory_overcommit` | number | At most `1.0`, enforced by a hook (jail memory must fit in RAM) |
-| `reserved_cpu`, `reserved_memory` | number | Kept back on every runner for the host, runner and ZFS ARC |
+| `memory_overcommit` | number | Above `1.0` oversells memory: cells' caps can exceed the runner's RAM, and the host may swap cell memory out under pressure |
 | `labels` | json | |
 
 ### `pool_join_tokens` · v0

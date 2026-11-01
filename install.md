@@ -84,7 +84,7 @@ In the dashboard, as the superuser:
 |---|---|
 | `platform_config` | `services.domain` = `"apps.example.com"` and `edge.tls_ask_url` = `"http://127.0.0.1:3000/internal/tls/ask"`, both with scope `global`; values are JSON strings |
 | `edges` | A name and `admin_url` = `http://127.0.0.1:2019` |
-| `runner_pools` | `name`, overcommit ratios (`memory_overcommit` at most 1), reserved CPU and memory, and the `display_name` and `description` users see as the model |
+| `runner_pools` | `name`, overcommit ratios (above 1 oversells; for memory that means cells can end up in swap), and the `display_name` and `description` users see as the model |
 | `tiers` | The tiers for that pool: CPU, memory, process and open-file limits, `public`, `enabled`, `sort_order` |
 | `runtimes` | `none`: `base_packages` = `["FreeBSD-set-minimal-jail"]`, the pool in `pools`, `enabled` |
 | `pool_join_tokens` | The pool, and `token_hash` = the SHA-256 of a random token |

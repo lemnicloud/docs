@@ -116,7 +116,7 @@ Field-level schemas and access rules: [collections.md](collections.md).
 | `env_vars` | A service's environment variables: key, value, secret flag, and a hidden `secret_value`. Written only through `PUT /api/services/{id}/env`. |
 | `runtimes` | Operator-managed runtime definitions: packages, files, setup commands, envs, smoke tests, pools. See [Runtimes](#runtimes). |
 | `runtime_versions` | Built runtime versions per pool, written by runners: version, definition hash, status, snapshot, FreeBSD version, packages, audit |
-| `runner_pools` | Platform-managed: name, overcommit ratios, reserved capacity, labels, join tokens. See [Runner pools and tiers](#runner-pools-and-tiers). |
+| `runner_pools` | Platform-managed: name, overcommit ratios, labels, join tokens. See [Runner pools and tiers](#runner-pools-and-tiers). |
 | `tiers` | Platform-managed: name, pool, CPU, memory, process and file limits, public flag, order, enabled. Disk is not part of a tier. |
 | `releases` | Service, `ref`, resolved `commit_sha`, runtime version, entrypoint and port at deploy time, `status` (`queued` / `checking_out` / `ready` / `failed`), runner, version number, `env_version`, `reason` (`deploy` / `env`) |
 | `runners` (auth) | Hosts, which log in as records: pool, reported arch, CPU and memory, allocatable capacity, labels, heartbeat, private address, WireGuard public key and node address, jail subnet |
@@ -289,13 +289,12 @@ tiers   pool      cpu    memory
 |---|---|
 | `name` | Unique, for example `x86_64` |
 | `display_name`, `description`, `sort_order` | How users see the pool: as a **model** they pick before a tier. Users never see `name`, the architecture or capacity, only these (`display_name` falls back to `name`). |
-| `cpu_overcommit`, `memory_overcommit` | How far the scheduler may oversubscribe a runner's allocatable CPU and memory. `memory_overcommit` is at most `1.0`, so jail memory always fits in RAM. |
-| `reserved` | CPU and memory kept back on every runner for the host, the runner and the ZFS ARC (`vfs.zfs.arc.max`) |
+| `cpu_overcommit`, `memory_overcommit` | How far the scheduler may oversell a runner's CPU and memory. At `1.0` or below, cells' memory caps fit in RAM; above it, memory is oversold and cells can end up in swap (see [Tiers](#tiers)). |
 | `labels` | Free-form, for later placement rules (region, disk type) |
 
 - **Joining a pool:** each pool has join tokens. A new runner registers with a token and is assigned to that token's pool, so the runner's bootstrap file still holds only the backend URL, node ID and credential.
 - **One architecture per pool, set by its runners:** a service's binary has to run on every runner its cells can land on. Operators don't enter it: each runner reports its `machine_arch` (`uname -p`), CPU count and memory when it registers, the first runner sets the pool's architecture, and the backend refuses a runner whose architecture differs from the pool's other runners.
-- **Allocatable capacity** of a runner is its reported CPU and memory minus the pool's `reserved`, multiplied by the pool's overcommit ratios.
+- **Allocatable capacity** of a runner is its reported CPU and memory multiplied by the pool's overcommit ratios. Runners are dedicated machines: nothing is held back for other software. CPU can be oversold freely (cells share time and slow down); memory can't, see below.
 
 **Models.** Users choose where a service runs in two steps: a **model** (a pool, by its display name and description), then a tier within it. `GET /api/platform/models` lists the pools that have at least one enabled public tier and one enabled runtime, each with those tiers (by `sort_order`, then memory) and runtimes, and nothing else about the pool. A service keeps its model: scaling moves between the tiers of the same model.
 
@@ -322,14 +321,14 @@ jail:<jail>:maxproc:deny=<max_processes>
 jail:<jail>:openfiles:deny=<max_open_files>
 ```
 
-**Hosts may have swap, but jails never use it.** FreeBSD has no per-jail "never swap" switch (nothing like Linux's `memory.swap.max=0`), so the guarantee comes from never giving the kernel a reason to page jail memory out:
+**Swap and overselling.** FreeBSD has no per-jail "never swap" switch (nothing like Linux's `memory.swap.max=0`). Whether cells' memory stays in RAM therefore depends on the pool: with `memory_overcommit` at `1.0` or below, nothing gives the kernel a reason to page jail memory out; above it, the operator oversells memory, and when enough cells are busy at once the host pages some of their memory out to swap (or, without swap, the kernel kills processes). Each cell's own cap holds either way:
 
 - **No `memoryuse:deny`.** When a jail exceeds a denied `memoryuse` limit, the kernel shrinks its resident set by paging it out, which on a host with swap means into swap.
 - **The hard cap is `memoryuse:sigkill`.** When the jail's resident memory crosses the tier's memory, the kernel sends SIGKILL to the process that pushed it over, like an OOM killer scoped to the jail. Nothing is paged out. Tested on the dev VM: a process allocating past the cap was killed, the service's own process kept serving, and swap stayed at 0.
 - **Not `swapuse` or `vmemoryuse`.** Both count reserved address space, not memory in use. V8 reserves about 800 MB of address space per Node process, so an idle Express app charged 1.7 GB of `swapuse` while using 238 MB of RAM, and a 256 MB `swapuse` cap stopped Node from starting at all ("Failed to reserve virtual memory for CodeRange").
-- **Jail memory always fits in RAM.** `memory_overcommit` is at most `1.0` for every pool (the pool schema rejects higher values), so the sum of all jails' caps on a runner never exceeds its allocatable memory. The pool's `reserved` memory covers the host, the runner and the ZFS ARC, and the runner sets `vfs.zfs.arc.max` from pool config so the ARC can't grow into jail memory. With no memory pressure, the pagedaemon has no reason to swap jail pages.
-- **Swap stays for the host:** a safety net for host daemons, never capacity for jails. The scheduler never counts swap as allocatable.
-- **Detected if it ever happens.** The runner exports the host's swap-out rate (`vm.stats.vm.v_swappgsout`). Any swap-out while jails are near their caps is an alert, because it means the reservation math above was broken.
+- **Overselling is the operator's call.** With `memory_overcommit` at `1.0` or below, the caps of all jails on a runner add up to at most its physical memory. Above `1.0` they don't: most cells use far less than their cap, so selling more works until it doesn't. The host's own needs (the OS, the runner, its resolver) are small on a dedicated machine, and the ZFS ARC gives memory back under pressure; capping it (`vfs.zfs.arc.max`) makes that predictable.
+- **Swap is never counted as capacity.** The scheduler only counts RAM times the pool's overcommit; swap is where an oversold runner overflows to, not something it plans for.
+- **Watched.** The runner exports the host's swap-out rate (`vm.stats.vm.v_swappgsout`). On a pool that doesn't oversell memory, any swap-out is an alert; on one that does, a sustained rate means the runner is oversold too far.
 - **When a jail hits its cap,** the killed process exits, `daemon(8)` restarts the entrypoint if it was the one killed, and the runner records the restart with reason `memory_limit` (from the devctl notification and the kill) so the console can suggest a bigger tier.
 - **The cap is per jail, not per process.** Every process in the jail shares it, including helpers like `npm`.
 
@@ -368,7 +367,7 @@ every 5s, or immediately when nudged:
 |---|---|
 | Network | VNET jails: one routed `epair` (a /31) for the platform network (edge in, NAT out, no jail-to-jail), plus one on its network's IP-less bridge if the service is in a network. See [Networking](#networking). |
 | CPU, memory, processes, files | `rctl` rules derived from the service's tier (`kern.racct.enable=1` in loader.conf) |
-| Swap | Hosts may have swap; jails never use it (see [Tiers](#tiers)) |
+| Swap | Hosts may have swap. Cells stay out of it unless the pool oversells memory (see [Tiers](#tiers)) |
 | Disk | Not part of the tier. Jail roots are read-only, so the only disk a service writes is its volumes, each sized on its own (`refquota`). Repository datasets have a platform limit. |
 | Hardening | `enforce_statfs=2`, `children.max=0`, no `allow.raw_sockets`, minimal devfs ruleset, `securelevel=2`, no core dumps |
 
