@@ -79,10 +79,7 @@ Writable by platform operators only.
 
 | Field | Type | Notes |
 |---|---|---|
-| `name` | text, unique | |
-| `display_name` | text | Shown to users as the model name; falls back to `name` |
-| `description` | text | One line shown under the model name |
-| `sort_order` | number | Order of models in the console |
+| `name` | text, unique | Never shown to users; they see the pool's tier groups |
 | `cpu_overcommit` | number | |
 | `memory_overcommit` | number | Above `1.0` oversells memory: cells' caps can exceed the runner's RAM, and the host may swap cell memory out under pressure |
 | `labels` | json | |
@@ -96,12 +93,24 @@ Writable by platform operators only.
 | `expires_at` | date | |
 | `used_by` | → runners | Set when a runner registers with it |
 
+### `tier_groups`
+
+A runner pool has tier groups, and a tier group has tiers. Users pick a group, then one of its tiers.
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | text, unique | DNS label; shown when `display_name` is empty |
+| `display_name` | text | Shown to users on the group's card |
+| `description` | text | One line under the name |
+| `pool` | → runner_pools, required | The pool its tiers run on. Can't change while the group has tiers |
+| `sort_order` | number | Order of groups in the console |
+
 ### `tiers` · v0
 
 | Field | Type | Notes |
 |---|---|---|
 | `name` | text, unique | |
-| `pool` | → runner_pools | |
+| `group` | → tier_groups, required | The tier runs on its group's pool |
 | `cpu` | number | CPUs as a decimal |
 | `memory_mb` | number | Disk is not part of a tier; see `volumes` |
 | `max_processes`, `max_open_files` | number | |
@@ -306,7 +315,7 @@ Persistent storage a namespace owns. See [architecture.md](architecture.md#volum
 |---|---|---|
 | `namespace` | → namespaces | Fixed once created |
 | `name` | text | Letters, digits, hyphens and underscores; unique per namespace. Not a hostname |
-| `pool` | → runner_pools | The model; fixed. Only services of this model can attach it |
+| `pool` | → runner_pools | Fixed. Only services whose tier's group is on this pool can attach it |
 | `size_mb` | number | The dataset's `refquota` (a cap, not a reservation); can grow, never shrink |
 | `service` | → services | The service it's attached to, if any; a service with a volume runs one cell |
 | `mount_path` | text | Where, relative to `/srv`, for example `uploads`; normalized by a hook |
@@ -346,7 +355,7 @@ A network can't be deleted while a service is in it. Services join one through `
 | Tenant data: `services`, `cells`, `env_vars`, `releases`, `deployments`, `domains`, `volumes`, `networks` | `namespace.readers.id ?= @request.auth.id` | `namespace.writers.id ?= @request.auth.id`; `domains` and members need `namespace.admins` |
 | `env_vars` | Readers (secret values never) | Writers, only through `PUT /api/services/{id}/env` |
 | `namespaces`, `namespace_members` | Members of the namespace | Admins (owners for owner changes) |
-| `tiers`, `runtimes` | Any signed-in user (enabled, allowed ones) | Platform operators |
+| `tier_groups`, `tiers`, `runtimes` | Any signed-in user (enabled, public tiers; enabled runtimes) | Platform operators |
 | `platform_config`, `runner_pools`, `pool_join_tokens`, `runtime_versions` | Platform operators | Platform operators; `runtime_versions` by the building runner |
 | Runner-owned fields on `releases`, `cells`, `runtime_versions` | | The assigned runner only (`runner = @request.auth.id`) |
 

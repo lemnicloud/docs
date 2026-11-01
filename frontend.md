@@ -32,7 +32,7 @@ frontend/
     components/ui/                shadcn components, as generated (update with the CLI, don't hand-edit)
     components/app-sidebar.tsx    sidebar: namespace switcher, navigation, footer links
     components/site-header.tsx    top bar: sidebar toggle, breadcrumbs, account menu
-    components/service-controls.tsx  model picker, tier slider, cell stepper, runtime picker, env editor
+    components/service-controls.tsx  tier group picker, tier slider, cell stepper, runtime picker, env editor
     components/status.tsx         service, cell and deployment status (dot + label)
     lib/pb.ts                     PocketBase client and record types
     lib/format.ts                 time ago, sizes, repo parsing, .env parsing
@@ -79,23 +79,23 @@ A grid of cards, one per service, refreshed every few seconds:
 One page of titled sections on the left (no numbered steps, no checklist) and a sticky summary on the right showing what will be created.
 
 - **Name.** A DNS label, prefilled from the repository name until the user edits it; the future URL (`https://<name>.<services domain>`) appears under it for web services.
-- **Runtime / Application.** A **Runtime | Application** switch. Runtime shows a grid of cards, one per runtime any model offers, in the operator's `sort_order`: the runtime's icon (a neutral one if none was uploaded), its display name and description. The first is preselected. The grid fits as many columns as the section's width allows. Application lists the runtimes marked `application` (for example PostgreSQL) the same way. Picking an application hides **Repository**, shows its command read-only, prefills its default port, and, for a private application, explains that it's reachable only inside its network (with its `<service>.<network>.internal:<port>` name once a network is picked).
+- **Runtime / Application.** A **Runtime | Application** switch. Runtime shows a grid of cards, one per runtime any tier group offers, in the operator's `sort_order`: the runtime's icon (a neutral one if none was uploaded), its display name and description. The first is preselected. The grid fits as many columns as the section's width allows. Application lists the runtimes marked `application` (for example PostgreSQL) the same way. Picking an application hides **Repository**, shows its command read-only, prefills its default port, and, for a private application, explains that it's reachable only inside its network (with its `<service>.<network>.internal:<port>` name once a network is picked).
 - **Repository.** "Public git https url", placeholder `https://username:secret@host/repo.git`. The console accepts only `https://` and shows the host and path, never the credentials; a URL with a token is marked "Uses an access token". Branch or tag (default `main`) and **Working directory** (default: the repository root). An optional **Build script** (a textarea) runs after each checkout, in the working directory, with the service's variables; a failing command fails the deploy.
 - **Entrypoint.** The command, whose placeholder is the selected runtime's `example_entrypoint` (or `./start.sh`), and a **port**. For an application the command is disabled, since it brings its own; only the port is set. Leaving the port empty makes the service a **worker**, and a panel says which one it is. There is no separate "type" choice.
-- **Tier.** First a **Model** picker (cards with the model's name and description, from `GET /api/platform/models`), then a **slider over that model's tiers** showing CPU and memory per cell (and, when the tier limits it, "Disk up to 50 MB/s read and 20 MB/s write"), then a **cell stepper** (−/+). Only models that offer the chosen runtime and have a tier meeting its `min_cpu` and `min_memory_mb` can be picked; the others are disabled with a note saying which. Choosing a runtime the current model doesn't suit switches to the first model that does. Changing the model resets the tier to that model's first tier that meets the runtime's `min_cpu` and `min_memory_mb`. Tiers below that minimum are disabled, and the slider says what the runtime needs.
+- **Tier.** First a **Model** picker (one card per tier group: its name and description, from `GET /api/platform/models`), then a **slider over that group's tiers** showing CPU and memory per cell (and, when the tier limits it, "Disk up to 50 MB/s read and 20 MB/s write"), then a **cell stepper** (−/+). Only models that offer the chosen runtime and have a tier meeting its `min_cpu` and `min_memory_mb` can be picked; the others are disabled with a note saying which. Choosing a runtime the current model doesn't suit switches to the first model that does. Changing the model resets the tier to that model's first tier that meets the runtime's `min_cpu` and `min_memory_mb`. Tiers below that minimum are disabled, and the slider says what the runtime needs.
 - **Limits.** With namespace limits, the Tier section says how much CPU and memory the namespace has left for running services, and the volume size hint how much volume space. Deploy stays disabled while the service's tier × cells or the new volume wouldn't fit, and says what's left.
-- **Volume** (optional): **None**, **New volume** (name and size; the name follows `<service>-data` until edited), or **Existing volume** (an unattached volume on the chosen model). A mount path under `/srv/`, default `data`. With a volume the service is one cell. The volume is created or attached before the first deploy; if that fails, the new service is removed. An application starts on **New volume**.
+- **Volume** (optional): **None**, **New volume** (name and size; the name follows `<service>-data` until edited), or **Existing volume** (an unattached volume on the chosen group's runner pool). A mount path under `/srv/`, default `data`. With a volume the service is one cell. The volume is created or attached before the first deploy; if that fails, the new service is removed. An application starts on **New volume**.
 - **Environment variables.** Key/value rows with a secret switch, and **Paste .env** to import a whole file. If the runtime has `required_envs`, those rows come first: the name can't be changed or removed, a required secret stays a secret, and its description is shown under the row. The section is optional only when the runtime requires nothing. The same rows appear on the service's Environment tab.
 
-The summary lists source, branch, URL, model, tier and the total (cells × tier). Under the Deploy button it says what's still missing, one thing at a time.
+The summary lists source, branch, URL, tier group, tier and the total (cells × tier). Under the Deploy button it says what's still missing, one thing at a time.
 
 **Deploy** creates the service, saves its variables, starts the first deploy, and opens the service page, where the deployment is visible as it rolls out.
 
 ### Volumes
 
-`/ns/$ns/volumes`, in the sidebar between Services and Networks. One card per volume: name, used space of its size, model (when there's more than one), status (Preparing, Ready, Failed, Deleting) and the service it's attached to, at which path. **Create volume** asks for a name, a size (MB or GB) and, with several models, the model. Each card can **Resize** (grow only), **Attach** (a service of the volume's model, and a path under `/srv/`) or **Detach**, and **Delete** (disabled while attached; asks for the volume's name).
+`/ns/$ns/volumes`, in the sidebar between Services and Networks. One card per volume: name, used space of its size, status (Preparing, Ready, Failed, Deleting) and the service it's attached to, at which path. **Create volume** asks for a name, a size (MB or GB) and, when the tier groups are on more than one runner pool, a tier group (the volume goes on its pool; groups on the same pool are interchangeable here). Each card can **Resize** (grow only), **Attach** (a service on the volume's runner pool, and a path under `/srv/`) or **Detach**, and **Delete** (disabled while attached; asks for the volume's name).
 
-On a service's **Settings** tab, a **Volumes** card lists its attached volumes with their paths and usage, detaches them, and attaches an unattached volume of the same model. With a volume, the Scale card shows one cell instead of the stepper.
+On a service's **Settings** tab, a **Volumes** card lists its attached volumes with their paths and usage, detaches them, and attaches an unattached volume on the same runner pool. With a volume, the Scale card shows one cell instead of the stepper.
 
 ### Networks
 
@@ -104,10 +104,10 @@ On a service's **Settings** tab, a **Volumes** card lists its attached volumes w
 ### Service page
 
 - **Header:** name, status, repository, type; **Visit** (web) and a split **Deploy** button whose arrow opens a popover to deploy another branch, tag or commit.
-- **Overview tab:** production details (domain, release and commit, branch, entrypoint, private name if the service is in a network), tier (model, cells × tier, total CPU and memory), the cells table (slot, state, release, started, note), and the latest deployment with its event timeline.
+- **Overview tab:** production details (domain, release and commit, branch, entrypoint, private name if the service is in a network), tier (tier group, cells × tier, total CPU and memory), the cells table (slot, state, release, started, note), and the latest deployment with its event timeline.
 - **Deployments tab:** every deploy and env change, newest first; the latest shows its timeline.
 - **Environment tab:** the env editor with **Save and roll**, plus the variables the platform sets.
-- **Settings tab:** **Scale** (the service's model, fixed, then the slider over its tiers and the cell stepper, applied together), **Private network** (pick one or none; applying rolls the cells) and a **Delete** danger zone that asks for the service name.
+- **Settings tab:** **Scale** (the tier groups on the service's runner pool that offer its runtime, as cards when there's more than one, then the slider over the chosen group's tiers and the cell stepper, applied together), **Private network** (pick one or none; applying rolls the cells) and a **Delete** danger zone that asks for the service name.
 
 ## Data and auth
 

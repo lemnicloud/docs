@@ -84,8 +84,9 @@ In the dashboard, as the superuser:
 |---|---|
 | `platform_config` | `services.domain` = `"apps.example.com"` and `edge.tls_ask_url` = `"http://127.0.0.1:3000/internal/tls/ask"`, both with scope `global`; values are JSON strings. Optional: `namespaces.user_creation` (`false` to stop users creating shared namespaces) and `namespaces.limit_cpu`, `namespaces.limit_memory_mb` and `namespaces.limit_storage_mb`, the default limits of every namespace (plain numbers, for example `2`, `4096` and `10240`); see [namespaces.md](namespaces.md) |
 | `edges` | A name and `admin_url` = `http://127.0.0.1:2019` |
-| `runner_pools` | `name`, overcommit ratios (above 1 oversells; for memory that means cells can end up in swap), and the `display_name` and `description` users see as the model |
-| `tiers` | The tiers for that pool: CPU, memory, process and open-file limits, `public`, `enabled`, `sort_order` |
+| `runner_pools` | `name` and overcommit ratios (above 1 oversells; for memory that means cells can end up in swap) |
+| `tier_groups` | At least one per pool: `name`, the pool, and the `display_name` and `description` users see on its card |
+| `tiers` | The tiers for each group: its `group`, CPU, memory, process and open-file limits, optional disk throttles, `public`, `enabled`, `sort_order` |
 | `runtimes` | `none`: `base_packages` = `["FreeBSD-set-minimal-jail"]`, the pool in `pools`, `enabled` |
 | `pool_join_tokens` | The pool, and `token_hash` = the SHA-256 of a random token |
 
@@ -112,7 +113,7 @@ When it starts, the runner registers, stores its credentials, gets its cell subn
 
 1. Sign up in the console at `/app/`. A personal namespace is created for you.
 2. **New service**, with an `https://` git repository that contains a statically linked binary for the pool's architecture. `runner/spike/hello-static` is a minimal example: build it for the pool, commit the binary, and push it to an HTTPS git host.
-3. Set the entrypoint to that binary, keep port 3000, pick a model and tier, and deploy.
+3. Set the entrypoint to that binary, keep port 3000, pick a tier group and tier, and deploy.
 
 The service is at `http://<name>.<services domain>/`.
 

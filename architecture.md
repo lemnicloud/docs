@@ -316,8 +316,7 @@ tiers   pool      cpu    memory
 
 | Field | Meaning |
 |---|---|
-| `name` | Unique, for example `x86_64` |
-| `display_name`, `description`, `sort_order` | How users see the pool: as a **model** they pick before a tier. Users never see `name`, the architecture or capacity, only these (`display_name` falls back to `name`). |
+| `name` | Unique, for example `x86_64`. Users never see it, the architecture or capacity: they see the pool's tier groups |
 | `cpu_overcommit`, `memory_overcommit` | How far the scheduler may oversell a runner's CPU and memory. At `1.0` or below, cells' memory caps fit in RAM; above it, memory is oversold and cells can end up in swap (see [Tiers](#tiers)). |
 | `labels` | Free-form, for later placement rules (region, disk type) |
 
@@ -325,14 +324,14 @@ tiers   pool      cpu    memory
 - **One architecture per pool, set by its runners:** a service's binary has to run on every runner its cells can land on. Operators don't enter it: each runner reports its `machine_arch` (`uname -p`), CPU count and memory when it registers, the first runner sets the pool's architecture, and the backend refuses a runner whose architecture differs from the pool's other runners.
 - **Allocatable capacity** of a runner is its reported CPU and memory multiplied by the pool's overcommit ratios. Runners are dedicated machines: nothing is held back for other software. CPU can be oversold freely (cells share time and slow down); memory can't, see below.
 
-**Models.** Users choose where a service runs in two steps: a **model** (a pool, by its display name and description), then a tier within it. `GET /api/platform/models` lists the pools that have at least one enabled public tier and one enabled runtime, each with those tiers (by `sort_order`, then memory) and runtimes, and nothing else about the pool. A service keeps its model: scaling moves between the tiers of the same model.
+**Tier groups.** A runner pool has **tier groups**, and a tier group has tiers. Users choose where a service runs in two steps: a group (by its display name and description), then a tier within it. Several groups can share a pool, for example general-purpose tiers and storage-dedicated tiers with higher disk limits on the same machines, so a group's tiers don't have to fit one slider with another group's. `GET /api/platform/models` lists the groups that have at least one enabled public tier and one enabled runtime built for their pool, each with its tiers (by `sort_order`, then memory), those runtimes, and the pool's id (volumes live on a pool), in the groups' `sort_order`. Signed-in users can also read `tier_groups` and public `tiers` directly; `runner_pools` stay operator-only. A service can move to a tier in another group on the same pool; a service with volumes can't leave its pool.
 
 ### Tiers
 
 | Field | Meaning |
 |---|---|
 | `name` | Unique across the platform, for example `x1`, `ax2` |
-| `pool` | The one runner pool this tier runs on |
+| `group` | Its tier group; the tier runs on the group's runner pool |
 | `cpu` | CPUs as a decimal (`0.25` = a quarter of one core) |
 | `memory_mb` | Memory limit |
 | `max_processes`, `max_open_files` | Process and file descriptor limits |
@@ -500,7 +499,7 @@ zroot/angelcloud                                   compression=zstd, atime=off, 
 **The jail root is mounted read-only**, and so is `/srv`, the service's live git checkout. A service can only write to its volumes. A **volume** is persistent storage that belongs to a namespace, like a network: it's created on its own, attached to a service at a directory inside the repository (for example `uploads` → `/srv/uploads`), and can be detached and attached to another service. It outlives the services it was attached to.
 
 - **Storage:** a ZFS dataset `zroot/angelcloud/volumes/<namespace>/<volume>` on one runner, owned by `svc`, with `exec=off` and `setuid=off` (files written at run time are data, never programs). The cell's nullfs mount of it says `noexec,nosuid` again: a nullfs mount doesn't inherit the dataset's `exec=off`, and on the dev VM a script in a volume still ran until it did. It is **thinly provisioned**: the size is a `refquota`, a cap, and space is used as data is written, so sizes can add up to more than the disk (overselling, like CPU and memory).
-- **Placement:** a volume belongs to a model (pool) and is placed on one of its runners when it's created (the fresh runner with the fewest volumes). It never moves. A service with volumes always runs on their runner, so all of a service's volumes share one.
+- **Placement:** a volume belongs to a runner pool and is placed on one of its runners when it's created (the fresh runner with the fewest volumes). It never moves. A service with volumes always runs on their runner, so all of a service's volumes share one.
 - **One cell, one attachment.** A volume is attached to at most one service, and a service with any volume runs exactly one cell: scaling past one is refused, and attaching a volume to a service with more cells is refused until it's scaled down. Two cells never mount the same volume.
 - **Rollouts stop before they start.** A new cell needs the old cell's volumes, so for a service with volumes the old cell is stopped first, and the new one is created once its runner reports the old one gone: a short gap instead of the usual overlap. A volume that just moved from another service also waits until that service's old cell has let go of it. Attaching or detaching a volume rolls the cell the same way.
 - **Mounting:** the runner adds a read-write nullfs line to the jail's fstab, after the read-only `/srv` line, so the volume sits on top of the checkout. Mount points are created in the checkout as needed and kept by `git clean` (the release lists them). If the repository tracks files at that path, the volume hides them; the console says so when attaching.
