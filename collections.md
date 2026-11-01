@@ -106,7 +106,6 @@ Writable by platform operators only.
 | `memory_mb` | number | Disk is not part of a tier; see `volumes` |
 | `max_processes`, `max_open_files` | number | |
 | `disk_read_mbps`, `disk_write_mbps` | number | Disk read and write throttles per cell, in MiB/s. Empty means no limit. Reads count only when they go to disk |
-| `disk_write_iops` | number | Write calls per second per cell. Empty means no limit. There's no read IOPS limit: on ZFS, rctl doesn't hold reads back by count |
 | `public` | bool | Non-public tiers must be granted to a namespace (later) |
 | `sort_order` | number | |
 | `enabled` | bool | |

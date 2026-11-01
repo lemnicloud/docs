@@ -336,7 +336,7 @@ tiers   pool      cpu    memory
 | `cpu` | CPUs as a decimal (`0.25` = a quarter of one core) |
 | `memory_mb` | Memory limit |
 | `max_processes`, `max_open_files` | Process and file descriptor limits |
-| `disk_read_mbps`, `disk_write_mbps`, `disk_write_iops` | Disk I/O throttles per cell (MiB/s and writes per second). Empty means no limit |
+| `disk_read_mbps`, `disk_write_mbps` | Disk read and write throttles per cell, in MiB/s. Empty means no limit |
 | `public` | Whether every namespace can use it; non-public tiers must be granted per namespace |
 | `sort_order`, `enabled` | Display order; disabled tiers can't be chosen for new deploys |
 
@@ -351,13 +351,12 @@ jail:<jail>:maxproc:deny=<max_processes>
 jail:<jail>:openfiles:deny=<max_open_files>
 jail:<jail>:readbps:throttle=<disk_read_mbps>m
 jail:<jail>:writebps:throttle=<disk_write_mbps>m
-jail:<jail>:writeiops:throttle=<disk_write_iops>
 ```
 
 **Disk I/O.** rctl can only throttle disk I/O, never deny it: a jail over its rate is put to sleep for a moment (between one tick and `kern.racct.rctl.throttle_max` ticks, 2 s at the default `kern.hz=100`), so short bursts get through and the rate evens out around the limit. Builds get the same throttles. Measured on the dev VM (FreeBSD 15.1, ZFS), inside a cell writing to and reading from a volume:
 
 - **`writebps`** counts writes as the process makes them, before ZFS writes them out. A 10 MiB/s limit held a 60 MB write at 10.2 MiB/s; on a plain dataset, a 10 MiB/s limit gave 6.9 MiB/s, and a 50 MiB/s one 55 MiB/s over a short run (the first burst gets through).
-- **`writeiops`** counts write calls: a limit of 200 held 4 KiB writes at about 206 per second.
+- **`writeiops`** isn't offered either. It counts `write()` calls, not disk operations: ZFS batches writes before they reach the disk, and a cell's log output is written inside its jail, one call per line, so a limit mostly stalled services that log a lot. (It did hold: a limit of 200 kept 4 KiB writes at about 206 per second.) `writebps` covers bulk writes.
 - **`readbps`** counts only reads that go to disk. Reads ZFS serves from the ARC are free, so the limit protects the disk, not the cache. A 512 KiB/s limit held a cold read at 512 KiB/s, directly and through a nullfs mount; a cached 60 MB read wasn't slowed at all.
 - **`readiops`** isn't offered: it didn't hold back reads on ZFS, cached or not.
 
