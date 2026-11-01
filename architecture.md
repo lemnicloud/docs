@@ -199,7 +199,7 @@ Runners write these records; operators read them.
 
 #### Building a version
 
-Builds are level-triggered like everything else: for each enabled runtime and each of its pools, the desired state is "a `ready` version whose `definition_hash` matches the current definition". Saving a changed definition therefore queues a new version; it never touches existing versions or running releases. An operator can also queue a rebuild of an unchanged definition, for example to pick up a security patch.
+Builds are level-triggered like everything else: for each enabled runtime and each of its pools, the desired state is "a `ready` version whose `definition_hash` matches the current definition". Saving a changed definition therefore queues a new version; it never touches existing versions or running releases. A PocketBase cron (`rebuildRuntimes`, `@weekly`: Sunday 00:00 UTC) also queues a rebuild of every enabled runtime even when the definition is unchanged, so runners install current packages. A pool that already has a version queued or building is skipped. Running releases stay on the version they were deployed with.
 
 One runner in the pool builds:
 
@@ -222,7 +222,7 @@ On the dev VM, `node24` is 357 MB (npm pulls in Python for node-gyp).
 - **Build once per pool, then copy.** Package repositories change (quarterly updates), so building the same definition on two runners can give different bytes. Other runners in the pool receive the version with `zfs send … | zfs recv` over WireGuard, so every runner in a pool has identical templates.
 - **Releases pin a version.** A release records the exact `runtime_versions` record it runs on. New versions never change running releases.
 - **Moving services forward:** the console flags services on outdated versions, or versions with known vulnerabilities from a daily `pkg audit` of every version in use. "Upgrade" redeploys the current commit on the newest version; operators can trigger it across the fleet. (Once service builds exist, this becomes a real rebuild, because native modules may need recompiling.)
-- **Retention:** keep every version a release still references; destroy the rest.
+- **Retention:** a version is kept while a service's current release, a cell, or a checkout or build still uses it, and the newest ready version of each runtime on each pool is kept so the next deploy has a template. Everything else that is `ready` or `failed` is marked `retired` when a new version becomes ready, and again by the weekly job. The runner then destroys that ZFS dataset. If a clone still holds it, the destroy fails and is retried once the clone is gone; the record is removed only after the dataset is. Old releases lose the relation. Running services are not moved onto the new version.
 
 ### Service code settings
 
