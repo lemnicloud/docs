@@ -116,6 +116,10 @@ Users can read enabled tiers they are allowed to use.
 | Field | Type | Notes |
 |---|---|---|
 | `name` | text, unique | |
+| `display_name` | text | Shown to users on the runtime card; falls back to `name` |
+| `description` | text | One line under it |
+| `icon` | file | SVG, PNG or WebP, up to 256 KB; the console shows a neutral icon without one |
+| `sort_order` | number | Order of the runtime cards |
 | `base_packages` | json | pkgbase packages from `FreeBSD-base` |
 | `packages` | json | Packages from `FreeBSD-ports` |
 | `files` | json | Path, contents, mode |
@@ -127,7 +131,7 @@ Users can read enabled tiers they are allowed to use.
 | `enabled` | bool | |
 | `definition_hash` | text | Computed by a hook over the fields that affect the template |
 
-Users can read enabled runtimes.
+Users can read enabled runtimes. `display_name`, `description`, `icon` and `sort_order` are presentation only: changing them never queues a build.
 
 ### `runtime_versions` · v0
 
