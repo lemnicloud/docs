@@ -212,7 +212,7 @@ Unique on (`namespace`, `user`). Personal namespaces accept only their own user 
 | `type` | select | `web` (public HTTPS on its port), `private` (an application's port, reachable only from its network), `worker` (no port), `cron` |
 | `cron_schedule` | text | `cron` services only |
 | `repo_url` | text | `https://` only, with a host and a repository path, optionally `user:token@`; checked by a hook; required except for application services, which have none |
-| `ref` | text | Default `main` |
+| `ref` | text | Default `master` |
 | `root_dir` | text | Default `/` |
 | `runtime` | → runtimes | |
 | `entrypoint` | text | Required; runs exactly as given, for example `./bin/server` |

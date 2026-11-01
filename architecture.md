@@ -111,7 +111,7 @@ Field-level schemas and access rules: [collections.md](collections.md).
 |---|---|
 | `users` (auth) | People. Own nothing directly. |
 | `namespaces`, `namespace_members` | Ownership and access. See [namespaces.md](namespaces.md). |
-| `services` | Name, namespace, `type`, cron schedule, `repo_url`, `ref` (branch, default `main`), `root_dir`, `runtime`, `entrypoint`, `port`, health path, `tier`, `cell_count`, `desired_state` (running/stopped), autostart policy, plus `release` (what its cells should run) and `env_version`, both written by the backend |
+| `services` | Name, namespace, `type`, cron schedule, `repo_url`, `ref` (branch, default `master`), `root_dir`, `runtime`, `entrypoint`, `port`, health path, `tier`, `cell_count`, `desired_state` (running/stopped), autostart policy, plus `release` (what its cells should run) and `env_version`, both written by the backend |
 | `cells` | One jail running one release of a service: release, runner, slot, tier, placed resources, `desired_state`, plus `actual_state`, ip, `ready_at`, restarts and last exit reason reported by its runner |
 | `env_vars` | A service's environment variables: key, value, secret flag, and a hidden `secret_value`. Written only through `PUT /api/services/{id}/env`. |
 | `runtimes` | Operator-managed runtime definitions: packages, files, setup commands, envs, smoke tests, pools. See [Runtimes](#runtimes). |
@@ -230,7 +230,7 @@ On the dev VM, `node24` is 357 MB (npm pulls in Python for node-gyp).
 | Field | Default | Meaning |
 |---|---|---|
 | `repo_url` | (required) | An `https://` git URL, nothing else (no `git://`, `ssh://` or scp-style). A private repository embeds an access token: `https://user:token@host/repo.git`. |
-| `ref` | `main` | Branch or tag to deploy. Resolved to a commit SHA at deploy time. |
+| `ref` | `master` | Branch or tag to deploy. Resolved to a commit SHA at deploy time. |
 | `root_dir` | `/` | The working directory, for monorepos ("Working directory" in the console); the entrypoint runs in `/srv/<root_dir>`. |
 | `runtime` | (operator default, if set) | Which runtime to run on, for example `none`. |
 | `entrypoint` | (required) | The command that starts the service, for example `./bin/server`. Runs exactly as given. |
