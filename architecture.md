@@ -336,6 +336,7 @@ tiers   pool      cpu    memory
 | `cpu` | CPUs as a decimal (`0.25` = a quarter of one core) |
 | `memory_mb` | Memory limit |
 | `max_processes`, `max_open_files` | Process and file descriptor limits |
+| `disk_read_mbps`, `disk_write_mbps`, `disk_write_iops` | Disk I/O throttles per cell (MiB/s and writes per second). Empty means no limit |
 | `public` | Whether every namespace can use it; non-public tiers must be granted per namespace |
 | `sort_order`, `enabled` | Display order; disabled tiers can't be chosen for new deploys |
 
@@ -348,7 +349,19 @@ jail:<jail>:memoryuse:devctl=230M     # early warning at 90%, reported to the ba
 jail:<jail>:coredumpsize:deny=0       # crashing processes never write cores into the jail
 jail:<jail>:maxproc:deny=<max_processes>
 jail:<jail>:openfiles:deny=<max_open_files>
+jail:<jail>:readbps:throttle=<disk_read_mbps>m
+jail:<jail>:writebps:throttle=<disk_write_mbps>m
+jail:<jail>:writeiops:throttle=<disk_write_iops>
 ```
+
+**Disk I/O.** rctl can only throttle disk I/O, never deny it: a jail over its rate is put to sleep for a moment (between one tick and `kern.racct.rctl.throttle_max` ticks, 2 s at the default `kern.hz=100`), so short bursts get through and the rate evens out around the limit. Builds get the same throttles. Measured on the dev VM (FreeBSD 15.1, ZFS), inside a cell writing to and reading from a volume:
+
+- **`writebps`** counts writes as the process makes them, before ZFS writes them out. A 10 MiB/s limit held a 60 MB write at 10.2 MiB/s; on a plain dataset, a 10 MiB/s limit gave 6.9 MiB/s, and a 50 MiB/s one 55 MiB/s over a short run (the first burst gets through).
+- **`writeiops`** counts write calls: a limit of 200 held 4 KiB writes at about 206 per second.
+- **`readbps`** counts only reads that go to disk. Reads ZFS serves from the ARC are free, so the limit protects the disk, not the cache. A 512 KiB/s limit held a cold read at 512 KiB/s, directly and through a nullfs mount; a cached 60 MB read wasn't slowed at all.
+- **`readiops`** isn't offered: it didn't hold back reads on ZFS, cached or not.
+
+The rctl man page says the IOPS counters are approximations, and that write counters measure writes to the filesystem cache, not the device.
 
 **Swap and overselling.** FreeBSD has no per-jail "never swap" switch (nothing like Linux's `memory.swap.max=0`). Whether cells' memory stays in RAM therefore depends on the pool: with `memory_overcommit` at `1.0` or below, nothing gives the kernel a reason to page jail memory out; above it, the operator oversells memory, and when enough cells are busy at once the host pages some of their memory out to swap (or, without swap, the kernel kills processes). Each cell's own cap holds either way:
 
@@ -395,9 +408,9 @@ every 5s, or immediately when nudged:
 | Concern | Mechanism |
 |---|---|
 | Network | VNET jails: one routed `epair` (a /31) for the platform network (edge in, NAT out, no jail-to-jail), plus one on its network's IP-less bridge if the service is in a network. See [Networking](#networking). |
-| CPU, memory, processes, files | `rctl` rules derived from the service's tier (`kern.racct.enable=1` in loader.conf) |
+| CPU, memory, processes, files, disk I/O | `rctl` rules derived from the service's tier (`kern.racct.enable=1` in loader.conf). Disk I/O is throttled, not capped; see [Tiers](#tiers) |
 | Swap | Hosts may have swap. Cells stay out of it unless the pool oversells memory (see [Tiers](#tiers)) |
-| Disk | Not part of the tier. Jail roots are read-only, so the only disk a service writes is its volumes, each sized on its own (`refquota`). Repository datasets have a platform limit. |
+| Disk space | Not part of the tier. Jail roots are read-only, so the only disk a service writes is its volumes, each sized on its own (`refquota`). Repository datasets have a platform limit. |
 | Hardening | `enforce_statfs=2`, `children.max=0`, no `allow.raw_sockets`, minimal devfs ruleset, `securelevel=2`, no core dumps |
 
 - **Lifecycle:** the jail starts `daemon(8)`, which runs the entrypoint as `svc` with `sh -c '<entrypoint>'` in `/srv/<root_dir>`, restarts it if it crashes, and writes stdout and stderr to a log file the runner tails from the host side. On the dev VM a new jail answered HTTP in under a second, and stop plus destroy took about a second.
