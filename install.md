@@ -82,7 +82,7 @@ In the dashboard, as the superuser:
 
 | Collection | Create |
 |---|---|
-| `platform_config` | `services.domain` = `"apps.example.com"` and `edge.tls_ask_url` = `"http://127.0.0.1:3000/internal/tls/ask"`, both with scope `global`; values are JSON strings |
+| `platform_config` | `services.domain` = `"apps.example.com"` and `edge.tls_ask_url` = `"http://127.0.0.1:3000/internal/tls/ask"`, both with scope `global`; values are JSON strings. Optional: `namespaces.user_creation` (`false` to stop users creating shared namespaces) and `namespaces.limit_cpu`, `namespaces.limit_memory_mb` and `namespaces.limit_storage_mb`, the default limits of every namespace (plain numbers, for example `2`, `4096` and `10240`); see [namespaces.md](namespaces.md) |
 | `edges` | A name and `admin_url` = `http://127.0.0.1:2019` |
 | `runner_pools` | `name`, overcommit ratios (above 1 oversells; for memory that means cells can end up in swap), and the `display_name` and `description` users see as the model |
 | `tiers` | The tiers for that pool: CPU, memory, process and open-file limits, `public`, `enabled`, `sort_order` |

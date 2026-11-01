@@ -105,7 +105,7 @@ Writable by platform operators only.
 | `cpu` | number | CPUs as a decimal |
 | `memory_mb` | number | Disk is not part of a tier; see `volumes` |
 | `max_processes`, `max_open_files` | number | |
-| `public` | bool | Non-public tiers must be granted to a namespace (in its `quota`) |
+| `public` | bool | Non-public tiers must be granted to a namespace (later) |
 | `sort_order` | number | |
 | `enabled` | bool | |
 
@@ -174,7 +174,9 @@ See [namespaces.md](namespaces.md) for the model.
 | `display_name` | text | |
 | `kind` | select | `personal`, `shared`, `system` |
 | `personal_for` | → users, unique | Set only for personal namespaces |
-| `quota` | json | Total CPU and memory, allowed (including granted non-public) tiers, volumes, domains |
+| `limit_cpu` | number | This namespace's vCPU limit. `0` uses the platform default, `-1` allows none, above `0` is its own limit. Operators only; ignored when users send it. See [namespaces.md](namespaces.md#limits) |
+| `limit_memory_mb` | number | The same, for memory in MB |
+| `limit_storage_mb` | number | The same, for total volume size in MB |
 | `readers`, `writers`, `admins` | → users (many) | Maintained by a hook from `namespace_members`; used by access rules |
 | `egress_ip` | text | Later: optional static outbound IP |
 

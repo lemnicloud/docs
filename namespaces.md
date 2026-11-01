@@ -9,7 +9,7 @@ This keeps ownership in one place: moving a service between people or teams is a
 | Kind | Created by | Members | Purpose |
 |---|---|---|---|
 | `personal` | The backend, automatically, when a user signs up | Exactly one: that user, as `owner` | The user's own resources |
-| `shared` | Any user | Any number, with roles | Teams, projects, organizations |
+| `shared` | Any user, unless operators turn that off; operators always can | Any number, with roles | Teams, projects, organizations |
 | `system` | The platform | Platform operators | Resources the platform runs for itself |
 
 A personal namespace is internal to its user:
@@ -31,11 +31,32 @@ A personal namespace is internal to its user:
 | Role | Can |
 |---|---|
 | `owner` | Everything, including deleting the namespace and managing owners |
-| `admin` | Manage members (except owners), domains, quotas |
+| `admin` | Manage members (except owners) and domains |
 | `developer` | Create, deploy and scale services, set their environment variables (including secrets), read logs and metrics |
 | `viewer` | Read services, deployments, logs and metrics. No secret values. |
 
-A shared namespace must always have at least one owner.
+A shared namespace must always have at least one owner. Platform operators can manage any namespace's members, owners included, but never leave a namespace without an owner.
+
+## Creating shared namespaces
+
+`platform_config` `namespaces.user_creation` (scope `global`, `true` or `false`) is an on/off switch for users creating shared namespaces. Unset means on. When it's off, the API refuses a user's create with 403, the console hides "Create namespace", and operators create shared namespaces in the admin dashboard. An operator who creates one doesn't become a member; they add its owners as `namespace_members` with role `owner`. Personal namespaces are unaffected: every user still gets one.
+
+## Limits
+
+A namespace's limits cap what it can be allocated, never what it actually uses at a given moment:
+
+| Limit | Counts |
+|---|---|
+| `cpu` | Tier CPU × cells, over services whose `desired_state` is `running` |
+| `memory_mb` | Tier memory × cells, over the same services |
+| `storage_mb` | The sizes of its volumes (not deleted ones). Volumes are thin, so this is how much may be written, not how much has been |
+
+Stopped services and builds don't count.
+
+- **Where they come from:** operators set one default for every namespace, personal and shared alike, in `platform_config` (scope `global`), one key per limit with a plain number as its value: `namespaces.limit_cpu` (vCPU, for example `2`), `namespaces.limit_memory_mb` (for example `4096`) and `namespaces.limit_storage_mb` (for example `10240`). A key that isn't set is no default limit; `0` is a limit of none. Anything that isn't a number of 0 or more (or a whole number, for memory and storage) is refused. A namespace's own fields `limit_cpu`, `limit_memory_mb` and `limit_storage_mb` override the default one by one: `0` uses the default, `-1` allows none, and anything above `0` is that namespace's limit. A limit set in neither place is no limit. System namespaces have none.
+- **Who sets them:** operators only, in the admin dashboard. The backend ignores the limit fields in a user's create or update, so members can read their limits but not change them.
+- **When they're checked:** only on a change that adds to the namespace's allocation: creating a service, adding cells, a bigger tier, starting a stopped service, creating a volume, or growing one. The change is refused when the namespace's total would go over a limit. Anything that doesn't add (an unchanged save, a release switch, scaling down, an env change) always goes through, so lowering a limit never breaks what's already running; the namespace just can't grow until it's back under.
+- **Seeing them:** `GET /api/namespaces/{id}/usage` returns `{"limits": {...}, "used": {"cpu", "memory_mb", "storage_mb"}}` to the namespace's members.
 
 ## Data model
 
@@ -50,7 +71,7 @@ users ──< namespace_members >── namespaces ──< services ──< rele
 
 | Collection | Fields |
 |---|---|
-| `namespaces` | `slug`, `display_name`, `kind` (`personal` / `shared` / `system`), `personal_for` (unique relation to `users`, set only for personal), `quota` (JSON), plus denormalized `readers`, `writers`, `admins` (multi-relations to `users`) |
+| `namespaces` | `slug`, `display_name`, `kind` (`personal` / `shared` / `system`), `personal_for` (unique relation to `users`, set only for personal), `limit_cpu`, `limit_memory_mb`, `limit_storage_mb` (see [Limits](#limits)), plus denormalized `readers`, `writers`, `admins` (multi-relations to `users`) |
 | `namespace_members` | `namespace`, `user`, `role`; unique on (`namespace`, `user`) |
 | every resource | required `namespace` relation; no relation to `users` |
 
@@ -71,7 +92,7 @@ Why denormalize: checking membership and role through two separate `@collection.
 
 ## How namespaces flow through the platform
 
-- **Scheduling and quotas:** quotas are set per namespace and checked by the scheduler: total CPU and memory across its services' cells, allowed tiers (all public tiers by default, plus any non-public tiers granted to the namespace), volumes and custom domains. See [architecture.md](architecture.md#runner-pools-and-tiers).
+- **Limits:** total CPU and memory of running services and total volume size, as above. Later: allowed tiers (all public tiers by default, plus non-public tiers granted to the namespace) and custom domains. See [architecture.md](architecture.md#runner-pools-and-tiers).
 - **Networking:** pf denies all traffic between jails on the platform network, including jails in the same namespace. A namespace can create its own networks (overlapping other namespaces' ranges is fine), and only services in the same network can talk. See [networks.md](networks.md).
 - **Egress IP:** a namespace can optionally get a static outbound public IP.
 - **Logs:** `namespace_id` is a tag field in every Quickwit index, and the backend's log proxy filters by it.

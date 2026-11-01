@@ -223,7 +223,7 @@ On the dev VM, `node24` is 357 MB (npm pulls in Python for node-gyp).
 - **Build once per pool, then copy.** Package repositories change (quarterly updates), so building the same definition on two runners can give different bytes. Other runners in the pool receive the version with `zfs send … | zfs recv` over WireGuard, so every runner in a pool has identical templates.
 - **Releases pin a version.** A release records the exact `runtime_versions` record it runs on. New versions never change running releases.
 - **Moving services forward:** the console flags services on outdated versions, or versions with known vulnerabilities from a daily `pkg audit` of every version in use. "Upgrade" redeploys the current commit on the newest version; operators can trigger it across the fleet. (Once service builds exist, this becomes a real rebuild, because native modules may need recompiling.)
-- **Retention:** a version is kept while a service's current release, a cell, or a checkout or build still uses it, and the newest ready version of each runtime on each pool is kept so the next deploy has a template. Everything else that is `ready` or `failed` is marked `retired` when a new version becomes ready, and again by the weekly job. The runner then destroys that ZFS dataset. If a clone still holds it, the destroy fails and is retried once the clone is gone; the record is removed only after the dataset is. Old releases lose the relation. Running services are not moved onto the new version.
+- **Retention:** a version is kept while a service's current release, a cell, or a checkout or build still uses it, the newest ready version of each runtime on each pool is kept so the next deploy has a template, and the newest finished version is kept when it failed, so its build log stays until a newer build of that runtime finishes. Everything else that is `ready` or `failed` is marked `retired` when a new version becomes ready, and again by the weekly job. The runner then destroys that ZFS dataset. If a clone still holds it, the destroy fails and is retried once the clone is gone; the record is removed only after the dataset is. When the runner that built it is deleted or marked `dead`, no one will report the dataset gone, so the backend removes the retired record itself. Old releases lose the relation. Running services are not moved onto the new version.
 
 ### Service code settings
 
@@ -376,7 +376,7 @@ jail:<jail>:openfiles:deny=<max_open_files>
 - **Changing tier across pools** (`x2` → `ax2`) changes the architecture, so the repository must contain a binary for the new one.
 - **Editing a tier** doesn't change running cells. Each cell stores the CPU, memory and limits it was placed with, so the scheduler's accounting stays correct. New values apply on the next rollout, and operators get a "roll out tier change" action to apply them to every service on that tier.
 - **Runtimes** are built per pool (see [Runtimes](#runtimes)), so every pool has versions for its own architecture.
-- **Namespaces** can use all public tiers; quotas can restrict a namespace to certain tiers or cap its total CPU and memory (see [namespaces.md](namespaces.md#how-namespaces-flow-through-the-platform)).
+- **Namespaces** can use all public tiers. Limits cap a namespace's total CPU and memory across its running services, and its total volume size (see [namespaces.md](namespaces.md#limits)).
 
 ## Runner
 

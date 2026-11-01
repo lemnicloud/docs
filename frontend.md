@@ -43,7 +43,7 @@ frontend/
 ## Layout
 
 - **Sidebar** (shadcn `Sidebar`, collapsible to icons):
-  - **Namespace switcher** at the top: a dropdown of the user's namespaces (personal and shared) with "Create namespace".
+  - **Namespace switcher** at the top: a dropdown of the user's namespaces (personal and shared) with "Create namespace", hidden when `GET /api/platform/info` says `namespace_creation` is off.
   - **Navigation** for the current namespace: Services, Activity, Members, Settings.
   - **Footer:** a link to the operator dashboard (PocketBase at `/_/`).
 - **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the **account menu**: an avatar that opens a popover with the handle and email, the personal namespace, the operator dashboard, a theme submenu (light, dark, system) and sign out.
@@ -61,7 +61,7 @@ URLs carry the namespace (see [namespaces.md](namespaces.md#console-and-cli)).
 | `/app/ns/{ns}/services/{service}` | Service: Overview, Deployments, Environment, Settings tabs |
 | `/app/ns/{ns}/activity` | Every deploy and env change in the namespace |
 | `/app/ns/{ns}/members` | Members and roles |
-| `/app/ns/{ns}/settings` | Namespace details |
+| `/app/ns/{ns}/settings` | Namespace details, and a **Limits** card: CPU, memory and volume space allocated against each limit (a bar per limit, or "No limit") |
 
 ## Screens
 
@@ -82,7 +82,8 @@ One page of titled sections on the left (no numbered steps, no checklist) and a 
 - **Runtime / Application.** A **Runtime | Application** switch. Runtime shows a grid of cards, one per runtime any model offers, in the operator's `sort_order`: the runtime's icon (a neutral one if none was uploaded), its display name and description. The first is preselected. The grid fits as many columns as the section's width allows. Application lists the runtimes marked `application` (for example PostgreSQL) the same way. Picking an application hides **Repository**, shows its command read-only, prefills its default port, and, for a private application, explains that it's reachable only inside its network (with its `<service>.<network>.internal:<port>` name once a network is picked).
 - **Repository.** "Public git https url", placeholder `https://username:secret@host/repo.git`. The console accepts only `https://` and shows the host and path, never the credentials; a URL with a token is marked "Uses an access token". Branch or tag (default `main`) and **Working directory** (default: the repository root). An optional **Build script** (a textarea) runs after each checkout, in the working directory, with the service's variables; a failing command fails the deploy.
 - **Entrypoint.** The command, whose placeholder is the selected runtime's `example_entrypoint` (or `./start.sh`), and a **port**. For an application the command is disabled, since it brings its own; only the port is set. Leaving the port empty makes the service a **worker**, and a panel says which one it is. There is no separate "type" choice.
-- **Tier.** First a **Model** picker (cards with the model's name and description, from `GET /api/platform/models`), then a **slider over that model's tiers** showing CPU and memory per cell, then a **cell stepper** (−/+). Only models that offer the chosen runtime can be picked; the others are disabled with a note, and choosing a runtime the current model lacks switches to the first model that has it. Changing the model resets the tier to that model's first tier that meets the runtime's `min_cpu` and `min_memory_mb`. Tiers below that minimum are disabled, and the slider says what the runtime needs.
+- **Tier.** First a **Model** picker (cards with the model's name and description, from `GET /api/platform/models`), then a **slider over that model's tiers** showing CPU and memory per cell, then a **cell stepper** (−/+). Only models that offer the chosen runtime and have a tier meeting its `min_cpu` and `min_memory_mb` can be picked; the others are disabled with a note saying which. Choosing a runtime the current model doesn't suit switches to the first model that does. Changing the model resets the tier to that model's first tier that meets the runtime's `min_cpu` and `min_memory_mb`. Tiers below that minimum are disabled, and the slider says what the runtime needs.
+- **Limits.** With namespace limits, the Tier section says how much CPU and memory the namespace has left for running services, and the volume size hint how much volume space. Deploy stays disabled while the service's tier × cells or the new volume wouldn't fit, and says what's left.
 - **Volume** (optional): **None**, **New volume** (name and size; the name follows `<service>-data` until edited), or **Existing volume** (an unattached volume on the chosen model). A mount path under `/srv/`, default `data`. With a volume the service is one cell. The volume is created or attached before the first deploy; if that fails, the new service is removed. An application starts on **New volume**.
 - **Environment variables.** Key/value rows with a secret switch, and **Paste .env** to import a whole file. If the runtime has `required_envs`, those rows come first: the name can't be changed or removed, a required secret stays a secret, and its description is shown under the row. The section is optional only when the runtime requires nothing. The same rows appear on the service's Environment tab.
 
