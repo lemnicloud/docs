@@ -206,7 +206,7 @@ One runner in the pool builds:
 1. **Fresh dataset:** `zroot/angelcloud/templates/<runtime>/v<n>`. Published versions are never modified.
 2. **Packages:** copy the repository signing keys into the root, then `pkg --rootdir <root> -o ABI=<pool ABI> -o OSVERSION=<runner's> install` the `base_packages` from `FreeBSD-base` and the `packages` from `FreeBSD-ports`.
 3. **Platform invariants, `files`, `setup_commands`.**
-4. **ldconfig hints:** `chroot <root> ldconfig -elf /lib /usr/lib /usr/local/lib`. Jails never run `/etc/rc`, so without this node can't find its libraries.
+4. **ldconfig hints:** the same directories `/etc/rc.d/ldconfig` would use: `/lib`, `/usr/lib`, `/usr/local/lib`, and every directory a package listed under `/usr/local/libdata/ldconfig`. Jails never run `/etc/rc`. A cell mounts its own `/var/run` over the template, so it runs that again at start and the hints file lands in the private directory.
 5. **Clean up:** remove the package cache and repository catalogues; keep the pkg database for auditing.
 6. **Validate:**
    - `ldd` on every ELF file under `/usr/local`; any missing library fails the build. Ports assume a full base system: `node24` needs `libexecinfo.so.1`, which the minimal jail set lacks, and package dependencies don't say so.
