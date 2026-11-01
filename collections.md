@@ -125,6 +125,8 @@ Users can read enabled tiers they are allowed to use.
 | `entrypoint` | text | An application's command; services can't override it |
 | `default_port` | number | An application's default port |
 | `private` | bool | An application's port is reachable only from the service's network: the service's type is `private` |
+| `min_cpu` | number | Smallest tier CPU (a decimal, as on a tier). Zero means no minimum |
+| `min_memory_mb` | number | Smallest tier memory, in MB. Zero means no minimum |
 | `base_packages` | json | pkgbase packages from `FreeBSD-base` |
 | `packages` | json | Packages from `FreeBSD-ports` |
 | `files` | json | Path, contents, mode |
@@ -137,7 +139,7 @@ Users can read enabled tiers they are allowed to use.
 | `enabled` | bool | |
 | `definition_hash` | text | Computed by a hook over the fields that affect the template |
 
-Users can read enabled runtimes. `display_name`, `description`, `icon`, `sort_order`, `example_entrypoint` and `required_envs` are not part of the template: changing them never queues a build.
+Users can read enabled runtimes. `display_name`, `description`, `icon`, `sort_order`, `example_entrypoint`, `required_envs`, `min_cpu` and `min_memory_mb` are not part of the template: changing them never queues a build.
 
 ### `runtime_versions` · v0
 

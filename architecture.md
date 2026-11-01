@@ -170,6 +170,7 @@ Inside the runner, a built runtime version is a read-only ZFS dataset called a *
 | `setup_commands` | (none) | Commands run in a chroot of the template after packages are installed. Operator-only. |
 | `envs` | (none) | Fixed environment variables set for every entrypoint on this runtime, as plain key/value pairs with no templating. Set by the operator, not by users. |
 | `required_envs` | `{"POSTGRES_PASSWORD": {"secret": true, "description": "Used on first start"}}` | Variables the user must set before a service on this runtime deploys. `secret` forces the value to be stored as a secret. Not part of the definition hash |
+| `min_cpu`, `min_memory_mb` | `0.5`, `512` | Smallest tier a service on this runtime may use. Zero means no minimum. Not part of the definition hash |
 | `smoke_tests` | `node --version`, `node -e "require('node:https')"` | Must pass in a throwaway jail before a version is published |
 | `pools` | `aarch64` | Runner pools to build it for |
 | `audit_policy` | (operator's choice) | What a known vulnerability in `pkg audit` does to a runtime version build: `warn` or `fail` |
