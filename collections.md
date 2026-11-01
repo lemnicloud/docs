@@ -121,6 +121,10 @@ Users can read enabled tiers they are allowed to use.
 | `icon` | file | SVG, PNG or WebP, up to 256 KB; the console shows a neutral icon without one |
 | `sort_order` | number | Order of the runtime cards |
 | `example_entrypoint` | text | A typical command, for example `bun server.ts`; the Entrypoint input's placeholder when this runtime is selected |
+| `application` | bool | A ready-to-use application: services on it have no repository and run its `entrypoint` |
+| `entrypoint` | text | An application's command; services can't override it |
+| `default_port` | number | An application's default port |
+| `private` | bool | An application's port is reachable only from the service's network: the service's type is `private` |
 | `base_packages` | json | pkgbase packages from `FreeBSD-base` |
 | `packages` | json | Packages from `FreeBSD-ports` |
 | `files` | json | Path, contents, mode |
@@ -189,13 +193,14 @@ Unique on (`namespace`, `user`). Personal namespaces accept only their own user 
 |---|---|---|
 | `namespace` | → namespaces | |
 | `name` | text, unique | Globally unique DNS label; a web service's subdomain |
-| `type` | select | `web`, `worker`, `cron` |
+| `type` | select | `web` (public HTTPS on its port), `private` (an application's port, reachable only from its network), `worker` (no port), `cron` |
 | `cron_schedule` | text | `cron` services only |
-| `repo_url` | text | `https://` only, with a host and a repository path, optionally `user:token@`; checked by a hook |
+| `repo_url` | text | `https://` only, with a host and a repository path, optionally `user:token@`; checked by a hook; required except for application services, which have none |
 | `ref` | text | Default `main` |
 | `root_dir` | text | Default `/` |
 | `runtime` | → runtimes | |
 | `entrypoint` | text | Required; runs exactly as given, for example `./bin/server` |
+| `build_script` | text | Optional; run after each checkout in a build jail (see architecture.md, Builds) |
 | `port` | number | Default `3000` |
 | `health_path` | text | `web` services |
 | `tier` | → tiers | |
@@ -253,9 +258,11 @@ A record of one deploy. The code itself lives only in the service's live checkou
 | `commit_sha` | text | Resolved at deploy time |
 | `runtime_version` | → runtime_versions | Pinned |
 | `entrypoint`, `port` | text / number | As they were at deploy time |
+| `build_script` | text | The service's build script at deploy time (copied to environment-only releases) |
+| `build_log` | text | The last 64 KB of the build's output |
 | `env_version` | number | The set of variables this release runs with |
 | `reason` | select | `deploy` (new code) or `env` (same commit, new variables) |
-| `status` | select | `queued`, `checking_out`, `ready`, `failed` |
+| `status` | select | `queued`, `checking_out`, `building`, `ready`, `failed` |
 | `runner` | → runners | The runner that checked it out |
 | `error` | text | |
 | `checked_out_at` | date | |

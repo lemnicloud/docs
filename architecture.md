@@ -151,7 +151,7 @@ Logs and metrics never go into PocketBase's SQLite. Back up the database with Li
 
 Services are deployed from git, not from container images. Each service is tied to one repository, which lives as a working checkout in its own ZFS dataset on every runner that hosts the service. Every cell of the service mounts that live checkout read-only at `/srv`.
 
-**For now there is no build step.** The repository must already contain what the entrypoint runs, for example a statically linked binary for the pool's architecture. Building inside jails is deferred (see [Service builds (later)](#service-builds-later)).
+**A service can have a build script** (`services.build_script`), run after each checkout in a throwaway jail of its runtime (see [Builds](#builds)). Without one, the repository must already contain what the entrypoint runs, for example a statically linked binary for the pool's architecture.
 
 ### Runtimes
 
@@ -175,6 +175,7 @@ Inside the runner, a built runtime version is a read-only ZFS dataset called a *
 | `enabled` | yes | Disabled runtimes can't be chosen for new services; existing releases keep running |
 | `display_name`, `description`, `icon`, `sort_order` | `Node.js 24`, `Node.js 24 LTS with npm`, an SVG | What users see on the runtime card when they create a service. Presentation only: not part of the definition hash |
 | `example_entrypoint` | `node server.js` | The Entrypoint input's placeholder when this runtime is selected. Presentation only |
+| `application`, `entrypoint`, `default_port`, `private` | PostgreSQL: yes, `/usr/local/bin/angel-postgres`, `5432`, yes | Marks a ready-to-use application (see [Applications](#applications)). Not part of the definition hash |
 
 Every runtime gets the same platform invariants, which are not configurable per runtime: the `svc` user (uid 1000, home `/home/svc`), the repository at `/srv`, the `/var/run` and `/var/log/angel` mount points, `/etc/resolv.conf` pointing at `100.96.0.53`, and baked-in ldconfig hints.
 
@@ -237,16 +238,17 @@ On the dev VM, `node24` is 357 MB (npm pulls in Python for node-gyp).
 
 ```
 release queued
-  → runner (on the host, unprivileged), in repos/<service> (git clone the first time):
+  → runner (on the host), worktree repos/<service>, git metadata gitdirs/<service>:
       git fetch, resolve ref to a commit SHA, git checkout --force <sha>,
-      git clean -ffdx (excluding volume mount points), recreate volume mount points
+      git clean -ffdx (excluding volume mount points)
+      with a build script: release = building, run it in a build jail (see Builds)
       release = ready
-    failure (unreachable repository, bad token, unknown ref, quota): release = failed,
+    failure (unreachable repository, bad token, unknown ref, a failing build): release = failed,
       with a plain-language reason; the full error goes to the runner's log
   → new cells on that runner roll in, slot by slot
 ```
 
-- **`/srv` is the live repository.** Every cell mounts `repos/<service>` read-only at `/srv` with nullfs, `.git` included. `root_dir` is relative to it. Files in it can be executed (the entrypoint binary), but setuid bits are ignored (`setuid=off`).
+- **`/srv` is the live repository.** Every cell mounts `repos/<service>` read-only at `/srv` with nullfs. Git's metadata isn't in it: it lives in its own dataset, `gitdirs/<service>`, and the runner runs git with `--git-dir`/`--work-tree`, hooks off and fsmonitor off. A build writes into the checkout, and git config or hooks it could plant there would otherwise run as root on the next checkout; an in-tree `.git` from older checkouts is moved out, and anything else named `.git` is removed. `root_dir` is relative to it. Files in it can be executed (the entrypoint binary), but setuid bits are ignored (`setuid=off`).
 - **A deploy changes the files under running cells.** A process already running keeps the binary it started with (git replaces files rather than rewriting them, so the old inode lives on until the process exits), and the new cells that follow the checkout run the new code. An old cell whose process crashes and restarts before it is replaced picks up the new code early.
 - **No rollback.** The platform keeps no old versions of the code. To go back, users revert in git and deploy again.
 - **The binary must match the pool.** A statically linked binary only runs on the architecture it was built for, so a service's tier (and so its pool) decides which binary its repository must contain.
@@ -257,9 +259,32 @@ release queued
 - **Open:** a token in `repo_url` is readable by every member of the namespace through the API. Moving it to a write-only secret (like secret env vars) is a follow-up.
 - **Multiple hosts, later:** each runner that hosts the service keeps its own checkout and checks out the same commit SHA, which git guarantees is the same content.
 
-### Service builds (later)
+### Applications
 
-When services need building (npm install, compiling), a deploy gains a build step after checkout: a temporary build jail whose root is the runtime template (read-only), whose `/srv` is the checkout (writable for the build only), and whose home directory is a scratch dataset thrown away afterwards, with egress-only network and its own limits. A runtime could then be split into a slim runtime template and a toolchain dataset (npm's Python, compilers) mounted only into build jails.
+An **application** is a runtime marked `application`: ready-to-use software such as PostgreSQL, defined by the operator like any runtime (its packages, files and setup commands), plus:
+
+- **`entrypoint`:** its command. Services can't override it; the backend copies it into the service on every save.
+- **`default_port`:** the port a new service gets; users may change it, or clear it to run it as a worker.
+- **`private`:** whether that port is private. A private service is reachable only from its network, at `<service>.<network>.internal`, and never gets a public URL or an edge route. Only applications can run private services. Otherwise a port means a public web service, as for any service.
+
+An application service has **no repository**: no checkout, no build, no ref. Its `/srv` is an empty dataset, there for its volumes, and a deploy creates a release that's ready at once and rolls the cells. Its data belongs in a volume; the application's command decides where (PostgreSQL's below uses `/srv/data`).
+
+Cells get their own System V IPC namespace (`sysvshm`, `sysvsem` and `sysvmsg` set to `new`), since PostgreSQL keeps a small System V shared memory segment even with mmap'd shared buffers. Each jail's IPC objects are invisible to every other jail and to the host.
+
+PostgreSQL as an application, as on the dev VM: `packages` `["postgresql18-server"]`, `files` with a start script at `/usr/local/bin/angel-postgres` (mode `0755`), `entrypoint` that path, `default_port` `5432`, `private` on. The script refuses to start without a volume at `/srv/data`, runs `initdb` there on first start from a `POSTGRES_PASSWORD` secret (SCRAM authentication, connections allowed from the network), and runs `postgres` with no Unix socket (the jail root is read-only) and System V dynamic shared memory.
+
+### Builds
+
+A service's **build script** (`npm ci && npm run build`, a compiler, anything) runs after each checkout, and its output is what the cells run:
+
+- **Where:** a throwaway jail (`b<release>`) whose root is a writable clone of the release's runtime template, with the checkout mounted read-write at `/srv` and the script mounted read-only. It runs in `/srv/<root_dir>`, as `svc` (the checkout is handed to `svc` first), with `sh -e`, so the first failing command fails the build.
+- **Isolation:** the cells' network setup (a routed /31, egress only, nothing private reachable, the cell resolver for DNS) and the service's tier limits (CPU, memory, processes, open files).
+- **Environment:** the service's variables, secrets included, as the process sees them at run time (Heroku-style). They're passed through the process environment, never on a command line other users on the host could see.
+- **Limits:** 30 minutes; the last 64 KB of output is kept on the release (`build_log`) and shown on the deployment.
+- **Results:** success makes the release `ready` and the cells roll as usual. A failure (or timeout) fails the release and the deployment with the exit status; the cells keep running the previous release. The jail, its clone and its files are always removed.
+- **Not blocking:** builds run in the background, one at a time per service (they share its checkout); other services keep deploying. A build cut off by a runner restart is cleaned up and run again.
+- **Not rebuilt for environment changes:** a new release for changed variables reuses the commit and its build output, as on Heroku.
+- **Known limits:** the build writes into the live checkout that running cells also see, as checkouts already do; per-release checkouts would fix both. Later: build caches, and a runtime split into a slim template plus a toolchain mounted only into build jails.
 
 ## Runner pools and tiers
 
