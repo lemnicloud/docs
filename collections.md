@@ -300,7 +300,7 @@ Persistent storage a namespace owns. See [architecture.md](architecture.md#volum
 | Field | Type | Notes |
 |---|---|---|
 | `namespace` | → namespaces | Fixed once created |
-| `name` | text | DNS label, unique per namespace |
+| `name` | text | Letters, digits, hyphens and underscores; unique per namespace. Not a hostname |
 | `pool` | → runner_pools | The model; fixed. Only services of this model can attach it |
 | `size_mb` | number | The dataset's `refquota` (a cap, not a reservation); can grow, never shrink |
 | `service` | → services | The service it's attached to, if any; a service with a volume runs one cell |
