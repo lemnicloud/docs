@@ -287,18 +287,25 @@ A record of one deploy. The code itself lives only in the service's live checkou
 
 ### `volumes`
 
-One record per (service, mount path). See [architecture.md](architecture.md#volumes).
+Persistent storage a namespace owns. See [architecture.md](architecture.md#volumes).
 
 | Field | Type | Notes |
 |---|---|---|
-| `namespace` | → namespaces | |
-| `service` | → services | |
-| `mount_path` | text | Relative to `/srv`, for example `uploads`; normalized, no `..`, not `/srv` itself, not nested in another volume |
-| `size_mb` | number | `refquota` on the dataset; counts toward the namespace quota |
-| `runner` | → runners | Set when first created; the service always runs there |
-| `dataset` | text | `zroot/angelcloud/volumes/<namespace>/<volume>` |
-| `status` | select | `pending`, `ready`, `attached`, `orphaned` |
-| `last_snapshot_at` | date | |
+| `namespace` | → namespaces | Fixed once created |
+| `name` | text | DNS label, unique per namespace |
+| `pool` | → runner_pools | The model; fixed. Only services of this model can attach it |
+| `size_mb` | number | The dataset's `refquota` (a cap, not a reservation); can grow, never shrink |
+| `service` | → services | The service it's attached to, if any; a service with a volume runs one cell |
+| `mount_path` | text | Where, relative to `/srv`, for example `uploads`; normalized by a hook |
+| `runner` | → runners | Set by the backend when created; the volume never moves |
+| `desired_state` | select | `present`, `deleted`; set by the backend (a delete request marks it `deleted`) |
+| `status` | select | `pending`, `ready`, `failed`; reported by the runner |
+| `used_bytes` | number | Reported by the runner |
+| `last_error` | text | Reported by the runner |
+
+Readers can list and view; writers create, attach, detach, resize and delete. `runner`, `desired_state`, `status`, `used_bytes` and `last_error` are written only by the backend and runners. The record is removed once the runner reports the dataset destroyed.
+
+`cells.mounts` records the volumes a cell was created with (`[{volume, path}]`); a service whose attachments differ gets new cells.
 
 ### `networks`
 

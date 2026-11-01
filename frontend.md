@@ -89,6 +89,12 @@ The summary lists source, branch, URL, model, tier and the total (cells × tier)
 
 **Deploy** creates the service, saves its variables, starts the first deploy, and opens the service page, where the deployment is visible as it rolls out.
 
+### Volumes
+
+`/ns/$ns/volumes`, in the sidebar between Services and Networks. One card per volume: name, used space of its size, model (when there's more than one), status (Preparing, Ready, Failed, Deleting) and the service it's attached to, at which path. **Create volume** asks for a name, a size (MB or GB) and, with several models, the model. Each card can **Resize** (grow only), **Attach** (a service of the volume's model, and a path under `/srv/`) or **Detach**, and **Delete** (disabled while attached; asks for the volume's name).
+
+On a service's **Settings** tab, a **Volumes** card lists its attached volumes with their paths and usage, detaches them, and attaches an unattached volume of the same model. With a volume, the Scale card shows one cell instead of the stepper.
+
 ### Networks
 
 `/ns/$ns/networks`, in the sidebar between Services and Activity. One card per network: name, IP range, and its services with their private names (`<service>.<network>.internal`). **Create network** opens a dialog with the name and an IP range prefilled with a `/16` that doesn't overlap the namespace's other networks; the console checks the range with the backend's rules as you type. Delete is disabled while a network has services. See [networks.md](networks.md).
