@@ -53,6 +53,12 @@ Caddy servers the admin installed and registered. Not an auth collection: nothin
 | `applied_revision` | number | Last config revision Caddy accepted |
 | `last_contact`, `last_error` | date / text | |
 | `private_address` | text | |
+| `tls_certificate`, `tls_key` | text | Paths on the edge host. When both are set, Caddy serves angelcloud's hostnames with these files instead of on-demand certificates |
+| `tls_dns_provider` | json | A Caddy DNS provider config (for example `{"name": "cloudflare", "api_token": "{env.CLOUDFLARE_API_TOKEN}"}`): one wildcard certificate for the services domain through the DNS challenge. Secret-looking values must be `{env.…}` placeholders |
+| `acme_email` | email | Contact for the ACME account |
+| `trusted_proxies` | json | CIDRs of a proxy in front of the edge (for example Cloudflare's ranges) |
+| `client_ip_header` | text | The header those proxies put the client's address in, for example `CF-Connecting-IP` |
+| `console_upstream` | text | `host:port` of the backend as the edge reaches it; the edge routes `console.host` there |
 | `wg_public_key`, `wg_endpoint`, `node_address` | text | Later, with WireGuard |
 
 ## Platform config

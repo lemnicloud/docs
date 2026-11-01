@@ -10,6 +10,8 @@ This guide was put together from the repositories and the dev VM's configuration
 - A wildcard DNS name pointing at the host for service URLs, for example `*.apps.example.com`. For testing, sslip.io works without any DNS setup (`<name>.192-168-64-10.sslip.io`).
 - On the build machine: Go and Node, with the `backend` and `runner` repositories side by side (the runner imports the backend's API package).
 
+On a host managed with per-service Ansible playbooks under `/data/srv/apps`, each component has one: `backend/deploy/angelcloud-backend.service/`, `load-balancer/deploy/angelcloud-caddy.service/` and `runner/deploy/angelcloud-runner.service/`. They replace steps 2 to 4 and 6; their READMEs say what each needs in its folder first. Run them in that order: backend, Caddy, runner.
+
 ## 1. Build
 
 On the build machine. Use `GOARCH=amd64` for x86 hosts and `arm64` for ARM.
@@ -58,6 +60,22 @@ service angelcloud_caddy start
 
 Leave the package's own `caddy_enable` off. Caddy's admin API listens on `127.0.0.1:2019` only; the backend pushes its whole config there.
 
+On a host managed with per-service Ansible playbooks under `/data/srv/apps`, use `load-balancer/deploy/angelcloud-caddy.service/` instead: copy the folder there and run its `ansible.yaml`. It builds Caddy with `xcaddy` into the folder, installs the same rc.d service, and logs to `/data/log/angelcloud/`.
+
+### Certificates
+
+For real certificates, see the load-balancer README ("Certificates"): a wildcard through your DNS provider (`tls_dns_provider`) when clients reach the edge directly, or certificate files behind a proxy.
+
+### Behind Cloudflare's proxy
+
+When Cloudflare proxies the services domain (and the edge only accepts Cloudflare's addresses), set on the edge record:
+
+- `tls_certificate`, `tls_key`: a Cloudflare origin certificate for `<services domain>` and `*.<services domain>`, saved on the host.
+- `trusted_proxies`: Cloudflare's IPv4 and IPv6 ranges; `client_ip_header`: `CF-Connecting-IP`.
+- `console_upstream`: `127.0.0.1:3000`, plus `console.host` in `platform_config` (for example `"console.<services domain>"`), so the console is served through the edge.
+
+Then restrict the backend to loopback (`angelcloud_backend_http="127.0.0.1:3000"`).
+
 ## 5. Platform settings
 
 In the dashboard, as the superuser:
@@ -100,6 +118,6 @@ The service is at `http://<name>.<services domain>/`.
 
 ## Known gaps
 
-- **TLS:** services get certificates from Caddy's internal CA, which browsers don't trust. Use `http://`, or trust Caddy's root certificate. Real certificates (ACME, wildcard DNS) aren't set up yet.
+- **TLS:** without a DNS provider or certificate files on the edge, services get certificates from Caddy's internal CA, which browsers don't trust (see step 4). Custom domains aren't set up yet.
 - **One host:** a second runner also needs WireGuard between hosts, and networks need VXLAN across them.
 - **Operator tasks** (pools, tiers, runtimes, join tokens, edges) are done in the PocketBase dashboard; there's no operator UI or CLI yet.
