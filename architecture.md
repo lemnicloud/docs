@@ -439,7 +439,7 @@ Everything else is a small set of commands: `zfs clone/snapshot/destroy/set`, `i
 | `/srv` | `repos/<service>` | ro | The service's repository, shared by its cells |
 | `/srv/<path>` | the volume's dataset | rw, owned by `svc` | Service data |
 | `/var/log/angel` | `/var/log/angel/<cell>` | rw, root-only | `daemon(8)` output |
-| `/var/run` | `/var/run/angel/<cell>` (tmpfs) | rw, root-only | Start/stop scripts, the env file, `daemon(8)` pid files |
+| `/var/run` | `/var/run/angel/<cell>` (tmpfs) | rw, searchable by the service user; files root-only | Start/stop scripts, the env file, linker hints, `daemon(8)` pid files |
 
 **Open:** scratch space for the service itself (`/tmp`). tmpfs inside the jail isn't charged to the jail's memory by rctl, so it would need a fixed `size=` limit counted at placement; the alternative is a small per-jail dataset with a platform-set quota.
 
@@ -514,7 +514,7 @@ Services are configured the way Heroku, Fly and Render do it: with **environment
 - **Every change is a release.** Like `heroku config:set`, changing the variables makes a new release of the running code (same commit, `reason: env`) and rolls the cells onto it without downtime. There is no reload-in-place: a process sees its environment once, at start.
 - **The platform's variables always win:** `PORT`, `ANGEL_SERVICE_NAME`, `ANGEL_RELEASE_VERSION`, `ANGEL_GIT_COMMIT`, `ANGEL_CELL_ID`, `ANGEL_CELL_SLOT`, and the account basics (`HOME`, `USER`, `PATH`, `SHELL`). Names starting with `ANGEL_`, and those, are refused for user variables. Precedence: runtime `envs` < user variables < platform variables.
 - **A runtime can require variables** (`required_envs`). A deploy, and any save of the service's variables, is refused until each one is set and non-empty. One marked `secret` has to be stored as a secret. A name the runtime already sets in `envs` can't also be required.
-- **Delivery into the jail:** the runner writes the complete environment to an env file in the cell's private directory on host tmpfs (never ZFS), mounted at `/var/run` inside the jail and readable by root only. The jail's start script loads it and starts the entrypoint under `daemon(8)` as `svc`, so the process gets the variables in its environment but can't read the file. Tested on the dev VM, including a secret.
+- **Delivery into the jail:** the runner writes the complete environment to an env file in the cell's private directory on host tmpfs (never ZFS), mounted at `/var/run` inside the jail. The directory is searchable by the service user so it can read the linker hints; the env file itself is readable by root only. The jail's start script loads it and starts the entrypoint under `daemon(8)` as `svc`, so the process gets the variables in its environment but can't read the file. Tested on the dev VM, including a secret.
 
 ## Networking
 
