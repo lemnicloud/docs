@@ -62,7 +62,7 @@ URLs carry the namespace (see [namespaces.md](namespaces.md#console-and-cli)).
 | `/app/ns/{ns}/services/{service}` | Service: Overview, Deployments, Environment, Settings tabs |
 | `/app/ns/{ns}/activity` | Every deploy and env change in the namespace |
 | `/app/ns/{ns}/members` | Members and roles |
-| `/app/ns/{ns}/settings` | Namespace details, and a **Limits** card: CPU, memory and volume space allocated against each limit (a bar per limit, or "No limit") |
+| `/app/ns/{ns}/settings` | Namespace details, and a **Limits** card: CPU, memory and volume space allocated against each limit (a bar per limit, or "No limit"). For owners of a shared namespace, a **Delete namespace** card: it lists what's still in the namespace (services, volumes) with links, keeps Delete disabled until those are gone, and asks for the slug to confirm |
 
 ## Screens
 
