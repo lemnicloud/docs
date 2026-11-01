@@ -7,7 +7,7 @@ This guide was put together from the repositories and the dev VM's configuration
 ## Requirements
 
 - FreeBSD 15 with ZFS (`zroot`).
-- A wildcard DNS name pointing at the host for service URLs, for example `*.apps.example.com`. For testing, sslip.io works without any DNS setup (`<name>.192-168-64-10.sslip.io`).
+- A wildcard DNS name pointing at the host for service URLs, for example `*.apps.example.com`. For testing, sslip.io works without any DNS setup (`<name>-<namespace slug>.192-168-64-10.sslip.io`).
 - On the build machine: Go and Node, with the `backend` and `runner` repositories side by side (the runner imports the backend's API package).
 
 On a host managed with per-service Ansible playbooks under `/data/srv/apps`, each component has one: `backend/deploy/angelcloud-backend.service/`, `load-balancer/deploy/angelcloud-caddy.service/` and `runner/deploy/angelcloud-runner.service/`. They replace steps 2 to 4 and 6; their READMEs say what each needs in its folder first. Run them in that order: backend, Caddy, runner.
@@ -115,7 +115,7 @@ When it starts, the runner registers, stores its credentials, gets its cell subn
 2. **New service**, with an `https://` git repository that contains a statically linked binary for the pool's architecture. `runner/spike/hello-static` is a minimal example: build it for the pool, commit the binary, and push it to an HTTPS git host.
 3. Set the entrypoint to that binary, keep port 3000, pick a tier group and tier, and deploy.
 
-The service is at `http://<name>.<services domain>/`.
+The service is at `http://<name>-<namespace slug>.<services domain>/`.
 
 ## Known gaps
 

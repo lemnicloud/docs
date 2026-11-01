@@ -73,8 +73,8 @@ Shared types for the internal API live in the backend's `api` package (`angelclo
 ## Domains
 
 - **Console:** `angelcloud.example`. `/app/*` serves the frontend's static files, `/api/*` and `/_/*` go to PocketBase.
-- **Services:** `<service>.angelapps.example`. A separate registrable domain, so services cannot set cookies on the console domain. Add it to the Public Suffix List later so services cannot set cookies for each other. Only `web` services get a subdomain and routes; `worker` and `cron` services have none.
-- Service names are unique across the platform and must be valid DNS labels: `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`, minus a reserved list (`www`, `api`, `admin`, `app`, `status`, ...). The namespace owns the service, but the name is global, so one wildcard certificate covers every service.
+- **Services:** `<service>-<namespace slug>.angelapps.example`, for example `odoo-acme.angelapps.example`. A separate registrable domain, so services cannot set cookies on the console domain. Add it to the Public Suffix List later so services cannot set cookies for each other. Only `web` services get a subdomain and routes; `worker` and `cron` services have none. The name and the slug are one label, joined by a hyphen, so one wildcard certificate still covers every service.
+- Service names are unique within a namespace, not across the platform. They are DNS labels of at most 38 characters (`^[a-z0-9]([a-z0-9-]{0,36}[a-z0-9])?$`), so the hyphen and a 24-character namespace slug still fit in one 63-character label. A few names are reserved (`www`, `api`, `admin`, `app`, `status`, ...). Because both parts can contain hyphens, `my-app` in `acme` and `my` in `app-acme` would be the same address; the second one is refused.
 - Custom domains are optional, verified per namespace, and served with Caddy on-demand TLS.
 
 ## Load balancer
