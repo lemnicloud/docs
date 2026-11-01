@@ -17,6 +17,7 @@ Conventions:
 | Field | Type | Notes |
 |---|---|---|
 | `email`, `password` | auth | PocketBase built-ins |
+| `verified` | bool | PocketBase built-in. Only verified users create or change anything; operators set it in the admin dashboard (there's no email verification yet) |
 | `name` | text | |
 | `handle` | text, unique | DNS label; also the slug of the user's personal namespace |
 
@@ -358,5 +359,7 @@ A network can't be deleted while a service is in it. Services join one through `
 | `tier_groups`, `tiers`, `runtimes` | Any signed-in user (enabled, public tiers; enabled runtimes) | Platform operators |
 | `platform_config`, `runner_pools`, `pool_join_tokens`, `runtime_versions` | Platform operators | Platform operators; `runtime_versions` by the building runner |
 | Runner-owned fields on `releases`, `cells`, `runtime_versions` | | The assigned runner only (`runner = @request.auth.id`) |
+
+Every user write above also needs a verified account: a hook refuses an unverified user's create, update or delete on `namespaces`, `namespace_members`, `services`, `networks` and `volumes` with 403, and so do `POST /api/services/{id}/deploy` and `PUT /api/services/{id}/env`. Reads are unaffected, and the backend still creates an unverified user's personal namespace at sign-up.
 
 Logs and metrics are not stored in PocketBase; they go to Quickwit and VictoriaMetrics.

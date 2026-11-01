@@ -111,7 +111,7 @@ When it starts, the runner registers, stores its credentials, gets its cell subn
 
 ## 7. First deploy
 
-1. Sign up in the console at `/app/`. A personal namespace is created for you.
+1. Sign up in the console at `/app/`. A personal namespace is created for you. In the admin dashboard, set `verified` on your user: unverified users can look around but not create anything. Do the same for each user you let in.
 2. **New service**, with an `https://` git repository that contains a statically linked binary for the pool's architecture. `runner/spike/hello-static` is a minimal example: build it for the pool, commit the binary, and push it to an HTTPS git host.
 3. Set the entrypoint to that binary, keep port 3000, pick a tier group and tier, and deploy.
 

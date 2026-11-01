@@ -37,6 +37,8 @@ A personal namespace is internal to its user:
 
 A shared namespace must always have at least one owner. Platform operators can manage any namespace's members, owners included, but never leave a namespace without an owner.
 
+Roles apply to verified users only. Until an operator verifies an account (`verified` on the user, in the admin dashboard; there's no email verification yet), the user can read whatever their roles allow but can't create, change or delete anything or deploy, in any namespace, their personal one included.
+
 ## Creating shared namespaces
 
 `platform_config` `namespaces.user_creation` (scope `global`, `true` or `false`) is an on/off switch for users creating shared namespaces. Unset means on. When it's off, the API refuses a user's create with 403, the console hides "Create namespace", and operators create shared namespaces in the admin dashboard. An operator who creates one doesn't become a member; they add its owners as `namespace_members` with role `owner`. Personal namespaces are unaffected: every user still gets one.

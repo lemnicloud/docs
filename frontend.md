@@ -45,6 +45,7 @@ frontend/
 - **Sidebar** (shadcn `Sidebar`, collapsible to icons):
   - **Namespace switcher** at the top: a dropdown of the user's namespaces (personal and shared) with "Create namespace", hidden when `GET /api/platform/info` says `namespace_creation` is off.
   - **Navigation** for the current namespace: Services, Activity, Members, Settings.
+  - **Verification notice** under the header while the user's account isn't verified: they can look around, and creating or deploying waits for an administrator. While it shows, the console re-reads the account every 30 seconds, so it goes away on its own once an operator verifies them. Refused writes show the backend's message in a toast.
   - **Footer:** a link to the operator dashboard (PocketBase at `/_/`).
 - **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the **account menu**: an avatar that opens a popover with the handle and email, the personal namespace, the operator dashboard, a theme submenu (light, dark, system) and sign out.
 
@@ -55,7 +56,7 @@ URLs carry the namespace (see [namespaces.md](namespaces.md#console-and-cli)).
 | URL | Screen |
 |---|---|
 | `/app/` | Redirect to the personal namespace |
-| `/app/login` | Sign in and sign up (tabs), with a brand panel |
+| `/app/login` | Sign in and sign up (tabs), with a brand panel. A new account starts unverified; see the verification notice below |
 | `/app/ns/{ns}` | Services overview: search and service cards |
 | `/app/ns/{ns}/new` | New service flow |
 | `/app/ns/{ns}/services/{service}` | Service: Overview, Deployments, Environment, Settings tabs |
