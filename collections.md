@@ -19,7 +19,7 @@ Conventions:
 | `email`, `password` | auth | PocketBase built-ins |
 | `verified` | bool | PocketBase built-in. Only verified users create or change anything; operators set it in the admin dashboard (there's no email verification yet) |
 | `name` | text | |
-| `handle` | text, unique | DNS label of at most 24 characters; also the slug of the user's personal namespace |
+| `handle` | text, unique | DNS label of at most 24 characters, with no `--`; also the slug of the user's personal namespace |
 
 Hooks: on create, creates the user's personal namespace and owner membership in the same transaction. Deleting a user is refused while their personal namespace holds resources.
 
@@ -181,7 +181,7 @@ See [namespaces.md](namespaces.md) for the model.
 
 | Field | Type | Notes |
 |---|---|---|
-| `slug` | text, unique | DNS label of at most 24 characters; reserved slugs refused |
+| `slug` | text, unique | DNS label of at most 24 characters, with no `--`; reserved slugs refused |
 | `display_name` | text | |
 | `kind` | select | `personal`, `shared`, `system` |
 | `personal_for` | → users, unique | Set only for personal namespaces |
@@ -208,7 +208,7 @@ Unique on (`namespace`, `user`). Personal namespaces accept only their own user 
 | Field | Type | Notes |
 |---|---|---|
 | `namespace` | → namespaces | |
-| `name` | text | DNS label of at most 38 characters, unique per namespace. A web service's hostname is `<name>-<namespace slug>.<services domain>` |
+| `name` | text | DNS label of at most 37 characters, unique per namespace. A web service's hostname is `<name>--<namespace slug>.<services domain>` |
 | `type` | select | `web` (public HTTPS on its port), `private` (an application's port, reachable only from its network), `worker` (no port), `cron` |
 | `cron_schedule` | text | `cron` services only |
 | `repo_url` | text | `https://` only, with a host and a repository path, optionally `user:token@`; checked by a hook; required except for application services, which have none |
