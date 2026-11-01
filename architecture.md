@@ -169,6 +169,7 @@ Inside the runner, a built runtime version is a read-only ZFS dataset called a *
 | `files` | (none) | Extra files written into the template: path, contents, mode |
 | `setup_commands` | (none) | Commands run in a chroot of the template after packages are installed. Operator-only. |
 | `envs` | (none) | Fixed environment variables set for every entrypoint on this runtime, as plain key/value pairs with no templating. Set by the operator, not by users. |
+| `required_envs` | `{"POSTGRES_PASSWORD": {"secret": true, "description": "Used on first start"}}` | Variables the user must set before a service on this runtime deploys. `secret` forces the value to be stored as a secret. Not part of the definition hash |
 | `smoke_tests` | `node --version`, `node -e "require('node:https')"` | Must pass in a throwaway jail before a version is published |
 | `pools` | `aarch64` | Runner pools to build it for |
 | `audit_policy` | (operator's choice) | What a known vulnerability in `pkg audit` does to a runtime version build: `warn` or `fail` |
@@ -271,7 +272,7 @@ An application service has **no repository**: no checkout, no build, no ref. Its
 
 Cells get their own System V IPC namespace (`sysvshm`, `sysvsem` and `sysvmsg` set to `new`), since PostgreSQL keeps a small System V shared memory segment even with mmap'd shared buffers. Each jail's IPC objects are invisible to every other jail and to the host.
 
-PostgreSQL as an application, as on the dev VM: `packages` `["postgresql18-server"]`, `files` with a start script at `/usr/local/bin/angel-postgres` (mode `0755`), `entrypoint` that path, `default_port` `5432`, `private` on. The script refuses to start without a volume at `/srv/data`, runs `initdb` there on first start from a `POSTGRES_PASSWORD` secret (SCRAM authentication, connections allowed from the network), and runs `postgres` with no Unix socket (the jail root is read-only) and System V dynamic shared memory.
+PostgreSQL as an application, as on the dev VM: `packages` `["postgresql18-server"]`, `files` with a start script at `/usr/local/bin/angel-postgres` (mode `0755`), `entrypoint` that path, `default_port` `5432`, `private` on, and `required_envs` `{"POSTGRES_PASSWORD": {"secret": true, "description": "Superuser password. Used only the first time the database is created."}}`. The script refuses to start without a volume at `/srv/data`, runs `initdb` there on first start from that secret (SCRAM authentication, connections allowed from the network), and runs `postgres` with no Unix socket (the jail root is read-only) and System V dynamic shared memory.
 
 ### Builds
 
@@ -512,6 +513,7 @@ Services are configured the way Heroku, Fly and Render do it: with **environment
 - **Secrets are variables too.** A variable marked secret is write-only: its value lives in a hidden field, the API never returns it, and the console shows `••••`. Encryption at rest comes later.
 - **Every change is a release.** Like `heroku config:set`, changing the variables makes a new release of the running code (same commit, `reason: env`) and rolls the cells onto it without downtime. There is no reload-in-place: a process sees its environment once, at start.
 - **The platform's variables always win:** `PORT`, `ANGEL_SERVICE_NAME`, `ANGEL_RELEASE_VERSION`, `ANGEL_GIT_COMMIT`, `ANGEL_CELL_ID`, `ANGEL_CELL_SLOT`, and the account basics (`HOME`, `USER`, `PATH`, `SHELL`). Names starting with `ANGEL_`, and those, are refused for user variables. Precedence: runtime `envs` < user variables < platform variables.
+- **A runtime can require variables** (`required_envs`). A deploy, and any save of the service's variables, is refused until each one is set and non-empty. One marked `secret` has to be stored as a secret. A name the runtime already sets in `envs` can't also be required.
 - **Delivery into the jail:** the runner writes the complete environment to an env file in the cell's private directory on host tmpfs (never ZFS), mounted at `/var/run` inside the jail and readable by root only. The jail's start script loads it and starts the entrypoint under `daemon(8)` as `svc`, so the process gets the variables in its environment but can't read the file. Tested on the dev VM, including a secret.
 
 ## Networking

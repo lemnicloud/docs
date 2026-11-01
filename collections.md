@@ -130,13 +130,14 @@ Users can read enabled tiers they are allowed to use.
 | `files` | json | Path, contents, mode |
 | `setup_commands` | json | Run in a chroot after packages are installed |
 | `envs` | json | Fixed key/value pairs, no templating |
+| `required_envs` | json | Variables a service must set before it deploys: `{"POSTGRES_PASSWORD": {"secret": true, "description": "Used on first start"}}`. `secret` means the value has to be stored as a secret. `description` is optional |
 | `smoke_tests` | json | Commands that must pass before a version is published |
 | `pools` | → runner_pools (many) | Pools to build it for |
 | `audit_policy` | select | `warn`, `fail` |
 | `enabled` | bool | |
 | `definition_hash` | text | Computed by a hook over the fields that affect the template |
 
-Users can read enabled runtimes. `display_name`, `description`, `icon`, `sort_order` and `example_entrypoint` are presentation only: changing them never queues a build.
+Users can read enabled runtimes. `display_name`, `description`, `icon`, `sort_order`, `example_entrypoint` and `required_envs` are not part of the template: changing them never queues a build.
 
 ### `runtime_versions` · v0
 
