@@ -20,7 +20,7 @@ The console is a **client-rendered single-page app** served under `/app` on the 
 | Theme switching | `next-themes`: light, dark or system, chosen in the account menu |
 | Toasts | `sonner` |
 | Icons | lucide-react |
-| Fonts | IBM Plex, self-hosted via `@fontsource/ibm-plex-serif` and `@fontsource/ibm-plex-mono` |
+| Fonts | Vend Sans and Geist Mono, self-hosted via `@fontsource/vend-sans` and `@fontsource/geist-mono` |
 
 ### Repository layout
 
@@ -146,7 +146,7 @@ The console speaks about services, not machines. User-facing text never mentions
 - **Square corners:** `--radius: 0` and every `--radius-*` token set to `0px` in `@theme`. A 4px square is cut from each corner of the shared boxes: buttons, inputs, textareas, selects, cards, alerts, badges, tabs, dialogs, popovers, menus, avatars, skeletons, and the sidebar items. The rule is in `theme.css`, so the console and the landing page share it. Text links stay plain. A hand-built box uses the class `pixel-corners`. A split control uses `pixel-join` and the cut stays on the outer corners. An edge draws its stroke along the cut, so the line stays closed.
 - **Colors:** shadcn's neutral palette. **Purple** is the primary color (primary buttons, the selected sidebar item, checked controls, the slider). **Turquoise** is the focus ring and the halo on the mark. Namespace initials, avatars and empty-state tiles use a purple-to-turquoise gradient (`.brand-gradient`). Success (green), warning (amber) and destructive (red) are for status.
 - **Status is never color alone:** every status shows a dot and a label.
-- **Fonts:** IBM Plex Mono for headings, names, IDs, commits and other code-like text; IBM Plex Serif for body text.
+- **Fonts:** Geist Mono for headings, names, IDs, commits and other code-like text. Vend Sans for body text. The shell uses Geist Mono too.
 - **Dark mode:** class-based (`.dark` on `<html>`), driven by `next-themes`; the default follows the system.
 - **Motion:** only state changes (the deploying pulse, spinners), and none when `prefers-reduced-motion` is set.
 
@@ -156,7 +156,7 @@ Tokens live in `src/styles/theme.css` with shadcn's variable names, so component
 
 The product mark is a puffy pixel cloud with a halo, on a 20 by 13 grid. It is drawn with `shape-rendering: crispEdges`, so the squares stay sharp at any size. The halo uses `--brand-turquoise`. The outline is `#7a62d6`, the cloud is `#c4b5ff`, the highlight is `#efeaff`, the eyes and mouth are `#3b2a6b`, and the cheeks are `#f27fae`.
 
-The word `angelcloud` sits beside it, in IBM Plex Mono, on the landing page and the sign-in page. The favicon is the same cloud and halo in a 16 by 16 tile, with the eyes only. A favicon cannot see the theme, so its halo is the fixed color `#3fd0b9`.
+The word `angelcloud` sits beside it, in Geist Mono, on the landing page and the sign-in page. The favicon is the same cloud and halo in a 16 by 16 tile, with the eyes only. A favicon cannot see the theme, so its halo is the fixed color `#3fd0b9`.
 
 Three copies have to match: `src/components/logo.tsx`, the inline SVG in `landing.html`, and `public/favicon.svg`. The FreeBSD logo in the FreeBSD section is a separate credit, and it is not part of this mark.
 
