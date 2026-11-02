@@ -139,7 +139,7 @@ Runners being an auth collection means API rules like `runner = @request.auth.id
 - **Reaper:** marks runners dead after missed heartbeats and moves services without volumes to another runner.
 - **Cron services:** at each scheduled time, a cell is started; the runner stops it when the process exits.
 - **Personal namespaces:** a user-creation hook creates the user's personal namespace (see [namespaces.md](namespaces.md)).
-- **Shell:** `POST /api/services/{id}/shell` gives a namespace writer a ticket. The console opens `GET /api/shells/{ticket}`. The runner that hosts the cell polls `GET /internal/shells` and attaches with `GET /internal/shells/{id}`. The session is a pty running the runtime's `shell` interactively as `svc` on the lowest-numbered running cell, in the service's working directory, with that service's variables in the environment. An empty `shell` refuses the session. Bytes are copied and not stored. It ends when the console disconnects, or after 10 minutes without input. One shell per service.
+- **Shell:** `POST /api/services/{id}/shell` gives a namespace writer a ticket. The console opens `GET /api/shells/{ticket}`. The runner that hosts the cell polls `GET /internal/shells` and attaches with `GET /internal/shells/{id}`. The session is a pty running the runtime's `shell` as given, as `svc` on the lowest-numbered running cell, in the service's working directory, with that service's variables in the environment. An empty `shell` refuses the session. Bytes are copied and not stored. It ends when the console disconnects, or after 10 minutes without input. One shell per service.
 
 ### Internal API
 
