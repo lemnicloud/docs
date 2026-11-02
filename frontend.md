@@ -54,7 +54,7 @@ frontend/
 
 ## Landing
 
-The public page is `/`, built in this repository (`landing.html`, `src/landing.tsx`, `src/pages/Landing.tsx`) with the same theme as the console. It is for people deploying an app. It talks about git, a public URL, environment variables, private networks, disks, sizes, and FreeBSD as the host. Anything that is not built yet is labeled "Not ready". The header link Console goes to `/app`. Sign up, in the header and in the hero, goes to `/app/login#signup`, which opens the sign-up tab. How a deploy works is three short cards: Checkout, Build, and Start.
+The public page is `/`, built in this repository (`landing.html`, `src/landing.tsx`, `src/pages/Landing.tsx`) with the same theme as the console. It is for people deploying an app. It talks about git, a public URL, environment variables, private networks, disks, sizes, and FreeBSD as the host. Unfinished work is listed in [architecture.md](architecture.md#mvp-order). The header link Console goes to `/app`. Sign up, in the header and in the hero, goes to `/app/login#signup`, which opens the sign-up tab. How a deploy works is three short cards: Checkout, Build, and Start. Checkout is a git repo at the branch or tag you name. The line above the cards says the same.
 
 Two parts are server-rendered, both by replacing markers in the HTML. There is no client fetch and no public API for either.
 
@@ -143,7 +143,7 @@ The console speaks about services, not machines. User-facing text never mentions
 
 **shadcn/ui's regular look, with square corners.** No thick borders, offset shadows or other decoration: the default neutral palette, thin borders, subtle hover states.
 
-- **Square corners:** `--radius: 0` and every `--radius-*` token set to `0px` in `@theme`. Round elements (avatars) are made square where they appear. Buttons have a 4px square cut from each corner. The rule is in `theme.css`, so the console and the landing page share it. Text links stay plain. The landing header and hero are plain links, so they use the class `pixel-corners`. A split control uses `pixel-join` and the cut stays on the outer corners. An outline draws its stroke along the cut, so the line stays closed.
+- **Square corners:** `--radius: 0` and every `--radius-*` token set to `0px` in `@theme`. A 4px square is cut from each corner of the shared boxes: buttons, inputs, textareas, selects, cards, alerts, badges, tabs, dialogs, popovers, menus, avatars, skeletons, and the sidebar items. The rule is in `theme.css`, so the console and the landing page share it. Text links stay plain. A hand-built box uses the class `pixel-corners`. A split control uses `pixel-join` and the cut stays on the outer corners. An edge draws its stroke along the cut, so the line stays closed.
 - **Colors:** shadcn's neutral palette. **Purple** is the primary color (primary buttons, the selected sidebar item, checked controls, the slider). **Turquoise** is the focus ring and the halo on the mark. Namespace initials, avatars and empty-state tiles use a purple-to-turquoise gradient (`.brand-gradient`). Success (green), warning (amber) and destructive (red) are for status.
 - **Status is never color alone:** every status shows a dot and a label.
 - **Fonts:** IBM Plex Mono for headings, names, IDs, commits and other code-like text; IBM Plex Serif for body text.

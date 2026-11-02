@@ -646,7 +646,17 @@ Status as of November 2026, in the order planned:
 5. **Not started.** Deploy keys for private repositories (a token in the `https://` URL works today), git push webhooks, CLI.
 6. **Not started**, beyond runner heartbeats. Multiple hosts and pools: WireGuard between hosts, a scheduler across runners, `zfs send` of releases, rescheduling.
 7. **Single host done.** Networks; VXLAN over WireGuard across hosts is next (see [networks.md](networks.md)).
-8. **Partly done:** application runtimes (PostgreSQL) and volumes. Not yet: a slim runtime/toolchain split, custom domains, scale-to-zero, per-network firewall rules, a bhyve tier.
+8. **Partly done:** application runtimes (PostgreSQL) and volumes. Not yet: a slim runtime/toolchain split, custom domains, scale-to-zero, per-network firewall rules, a bhyve tier, scheduled jobs.
+
+These pieces are planned and kept here:
+
+- **A domain you own.** A web service is reached on the platform's domain. Attaching your own domain is custom domains (item 8).
+- **Git push and a command line.** Deploys happen from the console. A push webhook and a command line are item 5.
+- **Logs and charts.** Searching logs, a live tail, and usage charts are item 4.
+- **More than one machine.** A service runs on one machine, and so does any disk attached to it (item 6).
+- **Wake on the first request.** A stopped service stays stopped until you start it. Waking it when traffic arrives is scale-to-zero (item 8).
+- **Scheduled jobs.** A service that starts on a schedule, then exits when the job is done, is not built. The `cron` type can be stored. The runner does not start it (item 8).
+- **Managing members.** Adding and removing people in a namespace is done in PocketBase at `/_/` for now (item 3).
 
 Also built along the way: namespace limits and the switch for namespace creation, verified-only writes, per-tier disk throttles, runtime minimum tiers and required environment variables, and weekly runtime rebuilds.
 
