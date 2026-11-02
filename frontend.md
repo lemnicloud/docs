@@ -50,7 +50,7 @@ frontend/
   - **Namespace switcher** at the top: a dropdown of the user's namespaces (personal and shared) with "Create namespace", hidden when `GET /api/platform/info` says `namespace_creation` is off for this user.
   - **Navigation** for the current namespace: Services, Activity, Members, Settings.
   - **Verification notice** under the header while the user's account isn't verified: they can look around, and creating or deploying waits for an administrator. While it shows, the console re-reads the account every 30 seconds, so it goes away on its own once an operator verifies them. Refused writes show the backend's message in a toast.
-- **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the **account menu**: an avatar that opens a popover with the handle and email, the personal namespace, a theme submenu (light, dark, system) and sign out.
+- **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the **account menu**: an avatar that opens a popover with the handle and email, the personal namespace, a theme submenu (light, dark, system) that opens beside it, and sign out.
 
 ## Landing
 
@@ -143,7 +143,7 @@ The console speaks about services, not machines. User-facing text never mentions
 
 **shadcn/ui's regular look, with square corners.** No thick borders, offset shadows or other decoration: the default neutral palette, thin borders, subtle hover states.
 
-- **Square corners:** `--radius: 0` and every `--radius-*` token set to `0px` in `@theme`. A 4px square is cut from each corner of the shared boxes: buttons, inputs, textareas, selects, cards, alerts, badges, tabs, dialogs, popovers, menus, avatars, skeletons, and the sidebar items. The rule is in `theme.css`, so the console and the landing page share it. Text links stay plain. A hand-built box uses the class `pixel-corners`. A split control uses `pixel-join` and the cut stays on the outer corners. An edge draws a 2px stroke along the cut, so the line stays closed.
+- **Square corners:** `--radius: 0` and every `--radius-*` token set to `0px` in `@theme`. A 4px square is cut from each corner of the shared boxes: buttons, inputs, textareas, selects, cards, alerts, badges, tabs, dialogs, popovers, menus, avatars, skeletons, and the sidebar items. The rule is in `theme.css`, so the console and the landing page share it. Text links stay plain. A hand-built box uses the class `pixel-corners`. A split control uses `pixel-join` and the cut stays on the outer corners. An edge draws a 1px stroke along the cut, so the line stays closed.
 - **Colors:** shadcn's neutral palette. **Purple** is the primary color (primary buttons, the selected sidebar item, checked controls, the slider). **Turquoise** is the focus ring and the halo on the mark. Namespace initials, avatars and empty-state tiles use a purple-to-turquoise gradient (`.brand-gradient`). Success (green), warning (amber) and destructive (red) are for status.
 - **Status is never color alone:** every status shows a dot and a label.
 - **Fonts:** Geist Mono for body text, headings, names, IDs, commits, and the shell.
