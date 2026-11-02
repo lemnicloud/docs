@@ -139,7 +139,7 @@ Runners being an auth collection means API rules like `runner = @request.auth.id
 - **Reaper:** marks runners dead after missed heartbeats and moves services without volumes to another runner.
 - **Cron services:** at each scheduled time, a cell is started; the runner stops it when the process exits.
 - **Personal namespaces:** a user-creation hook creates the user's personal namespace (see [namespaces.md](namespaces.md)).
-- **Shell:** `POST /api/services/{id}/shell` gives a namespace writer a ticket. The console opens `GET /api/shells/{ticket}`. The runner that hosts the cell polls `GET /internal/shells` and attaches with `GET /internal/shells/{id}`. The session is a pty running `/bin/sh -i` as `svc` on the lowest-numbered running cell, in the service's working directory, with that service's variables in the environment. Bytes are copied and not stored. It ends when the console disconnects, or after 10 minutes without input. One shell per service.
+- **Shell:** `POST /api/services/{id}/shell` gives a namespace writer a ticket. The console opens `GET /api/shells/{ticket}`. The runner that hosts the cell polls `GET /internal/shells` and attaches with `GET /internal/shells/{id}`. The session is a pty running the runtime's `shell` interactively as `svc` on the lowest-numbered running cell, in the service's working directory, with that service's variables in the environment. An empty `shell` refuses the session. Bytes are copied and not stored. It ends when the console disconnects, or after 10 minutes without input. One shell per service.
 
 ### Internal API
 
@@ -180,6 +180,7 @@ Inside the runner, a built runtime version is a read-only ZFS dataset called a *
 | `enabled` | yes | Disabled runtimes can't be chosen for new services; existing releases keep running |
 | `display_name`, `description`, `icon`, `sort_order` | `Node.js 24`, `Node.js 24 LTS with npm`, an SVG | What users see on the runtime card when they create a service. Presentation only: not part of the definition hash |
 | `example_entrypoint` | `node server.js` | The Entrypoint input's placeholder when this runtime is selected. Presentation only |
+| `shell` | `/bin/sh` | The program a console shell runs. Empty means the runtime has no shell, and the console hides the tab. Not part of the definition hash |
 | `application`, `entrypoint`, `default_port`, `private` | PostgreSQL: yes, `/usr/local/bin/angel-postgres`, `5432`, yes | Marks a ready-to-use application (see [Applications](#applications)). Not part of the definition hash |
 
 Every runtime gets the same platform invariants, which are not configurable per runtime: the `svc` user (uid 1000, home `/home/svc`), the repository at `/srv`, the `/var/run` and `/var/log/angel` mount points, `/etc/resolv.conf` pointing at `100.96.0.53`, and baked-in ldconfig hints.

@@ -150,6 +150,7 @@ Users can read enabled tiers they are allowed to use.
 | `icon` | file | SVG, PNG or WebP, up to 256 KB; the console shows a neutral icon without one |
 | `sort_order` | number | Order of the runtime cards |
 | `example_entrypoint` | text | A typical command, for example `bun server.ts`; the Entrypoint input's placeholder when this runtime is selected |
+| `shell` | text | The program a console shell runs, an absolute path such as `/bin/sh`. Empty means services on this runtime have no shell and the console hides the tab |
 | `application` | bool | A ready-to-use application: services on it have no repository and run its `entrypoint` |
 | `entrypoint` | text | An application's command; services can't override it |
 | `default_port` | number | An application's default port |
@@ -168,7 +169,7 @@ Users can read enabled tiers they are allowed to use.
 | `enabled` | bool | |
 | `definition_hash` | text | Computed by a hook over the fields that affect the template |
 
-Users can read enabled runtimes. `display_name`, `description`, `icon`, `sort_order`, `example_entrypoint`, `required_envs`, `min_cpu` and `min_memory_mb` are not part of the template: changing them never queues a build.
+Users can read enabled runtimes. `display_name`, `description`, `icon`, `sort_order`, `example_entrypoint`, `shell`, `required_envs`, `min_cpu` and `min_memory_mb` are not part of the template: changing them never queues a build.
 
 ### `runtime_versions` · v0
 
