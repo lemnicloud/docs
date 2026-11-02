@@ -2,7 +2,7 @@
 
 The console is a **client-rendered single-page app** served under `/app` on the console host. It should feel like a professional PaaS dashboard (Vercel, Render, Fly): a sidebar, cards, quiet chrome, and guided flows instead of raw forms.
 
-- **Not server-rendered.** The build output is plain HTML, JS and CSS files. There is no frontend server process.
+- **Not server-rendered.** The console build is plain HTML, JS and CSS files. There is no frontend server process. The public page's sizes block is the exception: the backend fills it when it serves `/` (see [Landing](#landing)).
 - **SPA.** One `index.html` and a client-side router.
 - **Not a PWA.** No service worker, no web app manifest, no install prompt, no offline mode. A new deploy takes effect on the next page load.
 - The console talks to the backend's PocketBase API directly.
@@ -36,8 +36,10 @@ frontend/
     components/status.tsx         service, cell and deployment status (dot + label)
     lib/pb.ts                     PocketBase client and record types
     lib/format.ts                 time ago, sizes, repo parsing, .env parsing
-    pages/                        Login, Overview, NewService, Service, Namespace (activity, members, settings)
+    landing.tsx                   public page entry (two React roots around the sizes block)
+    pages/                        Login, Overview, NewService, Service, Namespace (activity, members, settings), Landing
     styles/theme.css              tokens below
+  landing.html                    public page shell, including the sizes marker
 ```
 
 ## Layout
@@ -48,9 +50,17 @@ frontend/
   - **Verification notice** under the header while the user's account isn't verified: they can look around, and creating or deploying waits for an administrator. While it shows, the console re-reads the account every 30 seconds, so it goes away on its own once an operator verifies them. Refused writes show the backend's message in a toast.
 - **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the **account menu**: an avatar that opens a popover with the handle and email, the personal namespace, a theme submenu (light, dark, system) and sign out.
 
+## Landing
+
+The public page is `/`, built in this repository (`landing.html`, `src/landing.tsx`, `src/pages/Landing.tsx`) with the same theme as the console. It is for people deploying an app. It talks about git, a public URL, environment variables, private networks, disks, sizes, and FreeBSD as the host. Anything that is not built yet is labeled "Not ready". Sign up goes to `/app/login#signup`, which opens the sign-up tab. The console stays at `/app`.
+
+The sizes block is the one server-rendered part. `landing.html` leaves `<!-- angel-sizes -->` between the two React roots. On each `GET /` the backend replaces that marker with HTML from the same tier groups the console lists for a signed-in user. Each group is its own heading (its display name, or its name) and, when it has one, its description, then one table of that group's tiers (name, CPU, memory, price). Groups follow `sort_order`, then name. Tiers inside a group follow `sort_order`, then memory. A group appears only when it has an enabled public tier and an enabled runtime for its pool. The price column says "Not set". With nothing to show, the block says "No sizes are turned on yet." There is no public sizes API. The response uses `Cache-Control: no-cache`. The Vite dev server does not fill the marker. Only the backend does. The rest of the page stays the static build.
+
+Class names that appear only in that HTML are repeated in a hidden `template` in `landing.html`, so the stylesheet includes them.
+
 ## Routes
 
-URLs carry the namespace (see [namespaces.md](namespaces.md#console-and-cli)).
+URLs carry the namespace (see [namespaces.md](namespaces.md#console-and-cli)). The landing page is the site root, outside this table.
 
 | URL | Screen |
 |---|---|
@@ -120,7 +130,7 @@ On a service's **Settings** tab, a **Volumes** card lists its attached volumes w
 
 ## Voice
 
-The console speaks about services, not machines. User-facing text never mentions the operating system, jails, ZFS, IP addresses, runner names or other infrastructure; operators see those in PocketBase at `/_/` and in the logs. Copy is short and direct, in the tone of a professional product, not a tutorial: no numbered steps, no explaining what the platform does internally. Errors say what went wrong and what to do about it.
+The console speaks about services, not machines. User-facing text never mentions the operating system, jails, ZFS, IP addresses, runner names or other infrastructure; operators see those in PocketBase at `/_/` and in the logs. The landing page is the exception: it names FreeBSD. The console still does not. Copy is short and direct, in the tone of a professional product, not a tutorial: no numbered steps, no explaining what the platform does internally. Errors say what went wrong and what to do about it.
 
 ## Design system
 
@@ -137,6 +147,6 @@ Tokens live in `src/styles/theme.css` with shadcn's variable names, so component
 
 ## Serving
 
-- `npm run build` writes `dist/`.
-- **v0:** the backend serves the console itself: `angelcloud-backend serve --consoleDir <dist>` registers `/app/*` (with SPA fallback to `index.html`) next to `/api/*` and `/_/*`, on port 3000.
-- **Later, through the edge:** a release copies `dist/` to each edge host and the backend renders a static Caddy route for the console host: `try_files {path} /app/index.html` and `file_server`; hashed files under `/app/assets/` get `Cache-Control: public, max-age=31536000, immutable` and `index.html` gets `no-cache`; plus the CSP header above. `/api/*` and `/_/*` go to the backend, so API calls stay same-origin and need no CORS.
+- `npm run build` writes `dist/`, including `index.html` (the console) and `landing.html` (the public page).
+- **v0:** the backend serves both: `angelcloud-backend serve --consoleDir <dist>` registers `/app/*` (with SPA fallback to `index.html`) and serves `landing.html` at `/`, filling the sizes block on each request, next to `/api/*` and `/_/*`, on port 3000. `/` is sent with `Cache-Control: no-cache`. A build without `landing.html` still redirects `/` to `/app/`.
+- **Later, through the edge:** a release copies `dist/` to each edge host and the backend renders a static Caddy route for the console host. `/` stays a backend response so the sizes block stays current. `/app` uses `try_files {path} /app/index.html` and `file_server`. Hashed files under `/app/assets/` get `Cache-Control: public, max-age=31536000, immutable` and `index.html` gets `no-cache`, plus the CSP header above. `/api/*` and `/_/*` go to the backend, so API calls stay same-origin and need no CORS.
