@@ -182,6 +182,7 @@ Inside the runner, a built runtime version is a read-only ZFS dataset called a *
 | `example_entrypoint` | `node server.js` | The Entrypoint input's placeholder when this runtime is selected. Presentation only |
 | `shell` | `/bin/sh` | The program a console shell runs. Empty means the runtime has no shell, and the console hides the tab. Not part of the definition hash |
 | `application`, `entrypoint`, `default_port`, `private` | PostgreSQL: yes, `/usr/local/bin/angel-postgres`, `5432`, yes | Marks a ready-to-use application (see [Applications](#applications)). Not part of the definition hash |
+| `required_mount_path` | `data` | An application's volume path under `/srv`. When set, service creation fills it in and the path can't be changed. Empty means the user chooses. Only an application can set it. Not part of the definition hash |
 
 Every runtime gets the same platform invariants, which are not configurable per runtime: the `svc` user (uid 1000, home `/home/svc`), the repository at `/srv`, the `/var/run` and `/var/log/angel` mount points, `/etc/resolv.conf` pointing at `100.96.0.53`, and baked-in ldconfig hints.
 
@@ -272,12 +273,13 @@ An **application** is a runtime marked `application`: ready-to-use software such
 - **`entrypoint`:** its command. Services can't override it; the backend copies it into the service on every save.
 - **`default_port`:** the port a new service gets; users may change it, or clear it to run it as a worker.
 - **`private`:** whether that port is private. A private service is reachable only from its network, at `<service>.<network>.internal`, and never gets a public URL or an edge route. Only applications can run private services. Otherwise a port means a public web service, as for any service.
+- **`required_mount_path`:** the directory under `/srv` where the application's volume is mounted, for example `data`. When it is set, the console fills that path in and leaves it disabled, and the API refuses any other path. Empty means the user chooses.
 
 An application service has **no repository**: no checkout, no build, no ref. Its `/srv` is an empty dataset, there for its volumes, and a deploy creates a release that's ready at once and rolls the cells. Its data belongs in a volume; the application's command decides where (PostgreSQL's below uses `/srv/data`).
 
 Cells get their own System V IPC namespace (`sysvshm`, `sysvsem` and `sysvmsg` set to `new`), since PostgreSQL keeps a small System V shared memory segment even with mmap'd shared buffers. Each jail's IPC objects are invisible to every other jail and to the host.
 
-PostgreSQL as an application, as on the dev VM: `packages` `["postgresql18-server"]`, `files` with a start script at `/usr/local/bin/angel-postgres` (mode `0755`), `entrypoint` that path, `default_port` `5432`, `private` on, and `required_envs` `{"POSTGRES_PASSWORD": {"secret": true, "immutable": true, "description": "Superuser password. Used only the first time the database is created."}}`. The script refuses to start without a volume at `/srv/data`, runs `initdb` there on first start from that secret (SCRAM authentication, connections allowed from the network), and runs `postgres` with no Unix socket (the jail root is read-only) and System V dynamic shared memory.
+PostgreSQL as an application, as on the dev VM: `packages` `["postgresql18-server"]`, `files` with a start script at `/usr/local/bin/angel-postgres` (mode `0755`), `entrypoint` that path, `default_port` `5432`, `private` on, `required_mount_path` `data`, and `required_envs` `{"POSTGRES_PASSWORD": {"secret": true, "immutable": true, "description": "Superuser password. Used only the first time the database is created."}}`. The script refuses to start without a volume at `/srv/data`, runs `initdb` there on first start from that secret (SCRAM authentication, connections allowed from the network), and runs `postgres` with no Unix socket (the jail root is read-only) and System V dynamic shared memory.
 
 ### Builds
 
