@@ -74,7 +74,7 @@ Shared types for the internal API live in the backend's `api` package (`angelclo
 
 - **Console:** `angelcloud.example`. `/app/*` serves the frontend's static files, `/api/*` and `/_/*` go to PocketBase.
 - **Services:** `<service>--<namespace slug>.angelapps.example`, for example `odoo--acme.angelapps.example`. A separate registrable domain, so services cannot set cookies on the console domain. Add it to the Public Suffix List later so services cannot set cookies for each other. Only `web` services get a subdomain and routes; `worker` and `cron` services have none. The name and the slug are one label, joined by `--`, so one wildcard certificate still covers every service. A slug cannot contain `--`, so the separator is the last `--` even when the service name has hyphens: `my-app` in `acme` is `my-app--acme`, and `my` in `app-acme` is `my--app-acme`.
-- Service names are unique within a namespace, not across the platform. They are DNS labels of at most 37 characters (`^[a-z0-9]([a-z0-9-]{0,35}[a-z0-9])?$`), so `--` and a 24-character namespace slug still fit in one 63-character label. A few names are reserved (`www`, `api`, `admin`, `app`, `status`, ...).
+- Service names are unique within a namespace, not across the platform. They are DNS labels of 3 to 37 characters (`^[a-z0-9][a-z0-9-]{1,35}[a-z0-9]$`), so `--` and a 24-character namespace slug still fit in one 63-character label. At least 3, because with a 2-character name the `--` would be the label's 3rd and 4th characters, a form DNS reserves for internationalized names (`xn--`) and that Let's Encrypt and strict IDNA libraries refuse. A few names are reserved (`www`, `api`, `admin`, `app`, `status`, ...).
 - Custom domains are optional, verified per namespace, and served with Caddy on-demand TLS.
 
 ## Load balancer
@@ -381,7 +381,7 @@ The rctl man page says the IOPS counters are approximations, and that write coun
 
 - **Disk is separate from tiers.** A tier sets CPU, memory and process limits only. A service's disk is the volumes it creates, each with its own size, so a small tier can have a large volume.
 
-- **Services** choose a `tier`. An operator may set a default tier in `platform_config`; without one, every service must pick a tier explicitly.
+- **Services** choose a `tier`. There's no platform default: every service picks one explicitly.
 - **Placement:** a service's cells go only to ready runners in the tier's pool, within each runner's allocatable CPU and memory.
 - **Changing tier within a pool** (`x1` → `x4`) reuses the existing release: it's a rollout with new limits.
 - **Changing tier across pools** (`x2` → `ax2`) changes the architecture, so the repository must contain a binary for the new one.
@@ -490,7 +490,7 @@ zroot/angelcloud                                   compression=zstd, atime=off, 
 
 - **Jails cost nothing to create.** A jail's root is a clone, so it takes no space until something writes, and nothing can write because it is read-only. Its `/srv` is a nullfs mount of the shared checkout, not a copy.
 - **Who writes what:** the runner writes `templates` and `repos`. Services only ever write their `volumes`.
-- **Limits:** each `repos` dataset gets a platform-set `refquota` from `platform_config`, so a huge repository can't fill the pool. This is a platform limit, not part of a tier.
+- **Limits:** not yet for repositories: a `repos` dataset has no quota of its own, so a huge repository could fill the pool. A platform-set `refquota` per repository is planned. This would be a platform limit, not part of a tier.
 - **Volumes:** each volume's `refquota` is its size, and nothing is reserved up front (thin provisioning). See [Volumes](#volumes).
 - **Open decisions for volumes:** per-volume `recordsize`; native encryption per namespace with the key held by the backend; snapshot schedule and user-facing restores; and whether deleted volumes wait out a grace period before being destroyed.
 
@@ -507,15 +507,15 @@ zroot/angelcloud                                   compression=zstd, atime=off, 
 - **No symlinks on the path.** fstab mounts are resolved on the host. If the repository contained `uploads -> /etc`, mounting at `<jail root>/srv/uploads` would follow the link on the host and mount over the host's `/etc`. Before mounting, the runner checks every component of the path with `lstat` and refuses to start the cell if one is a symlink or a file, with a message the service's owner can act on.
 - **Size:** volumes can grow, never shrink; the runner updates the `refquota` in place, without a restart. The runner reports each volume's used space.
 - **Deleting** is refused while a volume is attached. Once detached, deleting marks it `deleted`; its runner destroys the dataset and reports back, and only then is the record removed. A volume missing from a runner's desired state is never destroyed, so a bug or an incomplete snapshot can't wipe data.
-- **Not yet:** snapshots and backups, moving a volume to another runner, and per-namespace limits on volume count or total size.
+- **Not yet:** snapshots and backups, moving a volume to another runner, and a per-namespace limit on the number of volumes. (A namespace's total volume size is limited; see [namespaces.md](namespaces.md#limits).)
 
 ## Configuration
 
 ### Platform components
 
-- Each daemon gets only a bootstrap file, for example `/usr/local/etc/angelcloud/runner.conf`, passed with `-c`: backend URL, node ID, credential path.
-- Everything else comes from `platform_config` through `/internal/watch`. Components validate a new version against its schema, apply it live, and keep it on disk as last-known-good. Invalid versions are rejected and reported as status.
-- **Unavoidable env var:** PocketBase's `--encryptionEnv` takes the name of an environment variable holding its settings encryption key. rc.d fills it from a 0400 file. Our own secrets master key is read from a file directly.
+- Each daemon gets a local config file: the runner reads `runner.json` (backend URL, its name and first-time join token, and local paths such as the ZFS prefix and where it writes jail and log files; see the runner's README). It holds nothing the backend decides.
+- What a runner should do comes from the backend through `/internal/watch`: a full snapshot of its desired state whenever the config revision moves. `platform_config` holds platform-wide settings the backend reads; a record can carry a JSON Schema its value is checked against on save. The snapshot also carries the `global` and `runner:<id>` values, but the runner doesn't use any of them yet. See [collections.md](collections.md#platform_config--v0) for the keys.
+- **Not yet: encryption at rest.** PocketBase's settings encryption (`--encryptionEnv`) isn't enabled, and secret environment variable values are stored in the clear in the database; the API never returns them. Both are planned: PocketBase's key from a 0400 file through rc.d, and a separate master key for secrets.
 
 ### Services: environment variables
 
@@ -631,14 +631,18 @@ Changing environment variables follows the same path from step 3, with a release
 
 ## MVP order
 
-1. One host (the dev VM is FreeBSD 15.1 on arm64): backend, one `aarch64` runner pool with the tiers the operator defines for it, the `runtimes` collection and runtime builds, starting with a minimal `none` runtime (base system only, no build command, so releases skip the build step), git checkouts, file-based config injection, the watch endpoint, a release becoming a running jail.
-2. load-balancer: admin-installed Caddy registered by URL, the backend's edge reconciler, wildcard certificate, `tls/ask`.
-3. frontend: sign in, namespaces, services, deploy, cells and scaling, environment variables, live logs.
-4. Observability: Quickwit search and VictoriaMetrics charts.
-5. Private repositories (deploy keys), git push webhooks, CLI.
-6. Multiple hosts and pools (for example an `x86_64` pool): WireGuard between hosts, scheduler, `zfs send` of releases, heartbeats and rescheduling.
-7. Networks: single host first, then VXLAN over WireGuard across hosts (see [networks.md](networks.md)).
-8. More runtimes, a slim runtime/toolchain split, volumes, custom domains, scale-to-zero, per-network firewall rules, bhyve tier.
+Status as of November 2026, in the order planned:
+
+1. **Done.** One host: backend, a runner pool with the tiers the operator defines for it, the `runtimes` collection and runtime builds (from a minimal `none` runtime up), git checkouts, build scripts, file-based config injection, the watch endpoint, a release becoming a running jail. Runs on the dev VM (arm64) and on an amd64 host.
+2. **Done.** load-balancer: admin-installed Caddy registered by URL, the backend's edge reconciler, certificates (DNS-challenge wildcard, certificate files, or on demand), `tls/ask`.
+3. **Done except live logs and member management.** frontend: sign in and sign up, namespaces (create, limits, delete, a read-only member list), services (deploy, cells and scaling, environment variables, volumes, networks), tier groups. Adding, changing and removing members happens in PocketBase at `/_/` for now. Live logs wait for item 4.
+4. **Not started.** Observability: Quickwit search and VictoriaMetrics charts.
+5. **Not started.** Deploy keys for private repositories (a token in the `https://` URL works today), git push webhooks, CLI.
+6. **Not started**, beyond runner heartbeats. Multiple hosts and pools: WireGuard between hosts, a scheduler across runners, `zfs send` of releases, rescheduling.
+7. **Single host done.** Networks; VXLAN over WireGuard across hosts is next (see [networks.md](networks.md)).
+8. **Partly done:** application runtimes (PostgreSQL) and volumes. Not yet: a slim runtime/toolchain split, custom domains, scale-to-zero, per-network firewall rules, a bhyve tier.
+
+Also built along the way: namespace limits and the switch for namespace creation, verified-only writes, per-tier disk throttles, runtime minimum tiers and required environment variables, and weekly runtime rebuilds.
 
 ## Open decisions
 

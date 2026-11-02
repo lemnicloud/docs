@@ -78,7 +78,7 @@ A grid of cards, one per service, refreshed every few seconds:
 
 One page of titled sections on the left (no numbered steps, no checklist) and a sticky summary on the right showing what will be created.
 
-- **Name.** A DNS label of at most 37 characters, prefilled from the repository name until the user edits it; the future URL (`https://<name>--<namespace slug>.<services domain>`) appears under it for web services.
+- **Name.** A DNS label of 3 to 37 characters, prefilled from the repository name until the user edits it; the future URL (`https://<name>--<namespace slug>.<services domain>`) appears under it for web services.
 - **Runtime / Application.** A **Runtime | Application** switch. Runtime shows a grid of cards, one per runtime any tier group offers, in the operator's `sort_order`: the runtime's icon (a neutral one if none was uploaded), its display name and description. The first is preselected. The grid fits as many columns as the section's width allows. Application lists the runtimes marked `application` (for example PostgreSQL) the same way. Picking an application hides **Repository**, shows its command read-only, prefills its default port, and, for a private application, explains that it's reachable only inside its network (with its `<service>.<network>.internal:<port>` name once a network is picked).
 - **Repository.** "Public git https url", placeholder `https://username:secret@host/repo.git`. The console accepts only `https://` and shows the host and path, never the credentials; a URL with a token is marked "Uses an access token". Branch or tag (default `master`) and **Working directory** (default: the repository root). An optional **Build script** (a textarea) runs after each checkout, in the working directory, with the service's variables; a failing command fails the deploy.
 - **Entrypoint.** The command, whose placeholder is the selected runtime's `example_entrypoint` (or `./start.sh`), and a **port**. For an application the command is disabled, since it brings its own; only the port is set. Leaving the port empty makes the service a **worker**, and a panel says which one it is. There is no separate "type" choice.
@@ -104,10 +104,10 @@ On a service's **Settings** tab, a **Volumes** card lists its attached volumes w
 ### Service page
 
 - **Header:** name, status, repository, type; **Visit** (web) and a split **Deploy** button whose arrow opens a popover to deploy another branch, tag or commit.
-- **Overview tab:** production details (domain, release and commit, branch, entrypoint, private name if the service is in a network), tier (tier group, cells × tier, total CPU and memory), the cells table (slot, state, release, started, note), and the latest deployment with its event timeline.
+- **Overview tab:** a **Current release** card, "What every cell runs, and where the service is reached" (domain, release and commit, branch, entrypoint, build, runtime, private name if the service is in a network; there's one service per environment, so it isn't called production), tier (tier group, cells × tier, total CPU and memory, and a small line with the tier's disk limits when it has any), the cells table (slot, state, release, started, note), and the latest deployment with its event timeline.
 - **Deployments tab:** every deploy and env change, newest first; the latest shows its timeline.
 - **Environment tab:** the env editor with **Save and roll**, plus the variables the platform sets.
-- **Settings tab:** **Scale** (the tier groups on the service's runner pool that offer its runtime, as cards when there's more than one, then the slider over the chosen group's tiers and the cell stepper, applied together), **Private network** (pick one or none; applying rolls the cells) and a **Delete** danger zone that asks for the service name.
+- **Settings tab:** **Source** for services built from a repository (the repository, and the branch or tag each deploy checks out; saving it doesn't deploy, the next deploy uses it), **Scale** (the tier groups on the service's runner pool that offer its runtime, as cards when there's more than one, then the slider over the chosen group's tiers and the cell stepper, applied together), **Private network** (pick one or none; applying rolls the cells) and a **Delete** danger zone that asks for the service name.
 
 ## Data and auth
 

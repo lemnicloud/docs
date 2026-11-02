@@ -31,7 +31,7 @@ The backend assigns every cell a static address from its network's range when it
 
 - The answer lists the addresses of the service's cells that are running and healthy, with a 5-second TTL. A rollout adds a new cell to the answer once it's healthy and drops an old one when it's retired.
 - **Names are visible only inside their network.** A cell can resolve `api.backend.internal` only if its service is in the `backend` network of the same namespace. Every other name under `.internal` answers NXDOMAIN and is never forwarded to the internet.
-- Service names are unique within a namespace. A network's DNS view only lists that namespace's services, so a name never resolves to another namespace's service.
+- Service names are unique within a namespace. A network's DNS view only lists that network's services, all from its own namespace, so a name never resolves to another namespace's service.
 
 ### How it's served
 

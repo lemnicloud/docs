@@ -17,7 +17,7 @@ Conventions:
 | Field | Type | Notes |
 |---|---|---|
 | `email`, `password` | auth | PocketBase built-ins |
-| `verified` | bool | PocketBase built-in. Only verified users create or change anything; operators set it in the admin dashboard (there's no email verification yet) |
+| `verified` | bool | PocketBase built-in. Only verified users create or change anything; operators set it in PocketBase at `/_/` (there's no email verification yet) |
 | `name` | text | |
 | `handle` | text, unique | DNS label of at most 24 characters, with no `--`; also the slug of the user's personal namespace |
 
@@ -38,6 +38,7 @@ Hooks: on create, creates the user's personal namespace and owner membership in 
 | `private_address` | text | Address on the private network |
 | `labels` | json | |
 | `last_heartbeat` | date | |
+| `applied_revision` | number | The config revision the runner last applied, from its heartbeat |
 | `wg_public_key`, `wg_endpoint`, `node_address` | text | Later, with WireGuard |
 
 ### `edges` · v0
@@ -76,6 +77,21 @@ Writable by platform operators only.
 | `schema` | json | JSON Schema for `value` |
 | `version` | number | Bumped on every change; drives the watch feed |
 
+The keys the backend reads, all with scope `global`. Values are JSON: a string, a number or `true`/`false`. A key that isn't set takes the default in the last column.
+
+| Key | Value | What it does | Unset |
+|---|---|---|---|
+| `services.domain` | string, for example `"apps.example.com"` | Web services are served at `<name>--<namespace slug>.<services.domain>` | Required for the edge |
+| `console.host` | string, for example `"console.apps.example.com"` | The console's hostname on the edge (with the edge's `console_upstream`) | No console route |
+| `edge.tls_ask_url` | string, for example `"http://127.0.0.1:3000/internal/tls/ask"` | On-demand certificates, gated by this URL, when the edge has neither a DNS provider nor certificate files | No on-demand certificates |
+| `edge.tls_issuer` | `"acme"` | Who issues on-demand certificates | Caddy's internal CA |
+| `namespaces.user_creation` | `true` or `false` | Whether users can create shared namespaces; see [namespaces.md](namespaces.md#creating-shared-namespaces) | `true` |
+| `namespaces.limit_cpu` | number of vCPU | Default CPU limit of every namespace; see [namespaces.md](namespaces.md#limits) | No limit |
+| `namespaces.limit_memory_mb` | whole number of MB | Default memory limit | No limit |
+| `namespaces.limit_storage_mb` | whole number of MB | Default total volume size | No limit |
+
+The `namespaces.*` values are checked on save. Runners receive every `global` and `runner:<id>` value in their watch snapshot but don't use any yet.
+
 ### `runner_pools` · v0
 
 | Field | Type | Notes |
@@ -93,6 +109,7 @@ Writable by platform operators only.
 | `token_hash` | text | The token itself is shown once, at creation |
 | `expires_at` | date | |
 | `used_by` | → runners | Set when a runner registers with it |
+| `note` | text | The operator's own reminder of what the token is for |
 
 ### `tier_groups`
 
@@ -208,7 +225,7 @@ Unique on (`namespace`, `user`). Personal namespaces accept only their own user 
 | Field | Type | Notes |
 |---|---|---|
 | `namespace` | → namespaces | |
-| `name` | text | DNS label of at most 37 characters, unique per namespace. A web service's hostname is `<name>--<namespace slug>.<services domain>` |
+| `name` | text | DNS label of 3 to 37 characters, unique per namespace. A web service's hostname is `<name>--<namespace slug>.<services domain>` |
 | `type` | select | `web` (public HTTPS on its port), `private` (an application's port, reachable only from its network), `worker` (no port), `cron` |
 | `cron_schedule` | text | `cron` services only |
 | `repo_url` | text | `https://` only, with a host and a repository path, optionally `user:token@`; checked by a hook; required except for application services, which have none |
@@ -220,6 +237,7 @@ Unique on (`namespace`, `user`). Personal namespaces accept only their own user 
 | `port` | number | Default `3000` |
 | `health_path` | text | `web` services |
 | `tier` | → tiers | |
+| `network` | → networks | The private network it's in, if any; see [networks.md](networks.md) |
 | `autostart` | bool | Wake on request when scaled to zero (later) |
 | `desired_state` | select | `running`, `stopped`; set by the user |
 | `cell_count` | number | How many cells to run (0–100); default 1 |
@@ -239,6 +257,8 @@ A cell is the smallest unit of deployment: one jail running one release of a ser
 | `slot` | number | `0` to `cell_count - 1`; during a rollout a slot briefly has an old and a new cell |
 | `tier` | → tiers | |
 | `placed_resources` | json | CPU, memory and limits from the tier at creation |
+| `network`, `network_address` | → networks, text | The service's network and the cell's address in it, at creation |
+| `mounts` | json | The volumes mounted at creation, as `[{"volume": "<id>", "path": "<under /srv>"}]` |
 | `desired_state` | select | `running`, `stopped` (retired; deleted once its runner reports it stopped) |
 | `actual_state` | select | `pending`, `starting`, `running`, `stopping`, `stopped`, `failed`; reported by the runner |
 | `ip` | text | The cell's address on its /31 |
@@ -288,6 +308,7 @@ A record of one deploy. The code itself lives only in the service's live checkou
 | Field | Type | Notes |
 |---|---|---|
 | `service` | → services | |
+| `namespace` | → namespaces | Copied, for access rules |
 | `release` | → releases | Target |
 | `from_release` | → releases | Previous, if any |
 | `kind` | select | `deploy`, `env_change`, `upgrade`, `tier_change` |

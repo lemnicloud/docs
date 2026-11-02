@@ -37,7 +37,7 @@ A personal namespace is internal to its user:
 
 A shared namespace must always have at least one owner. Platform operators can manage any namespace's members, owners included, but never leave a namespace without an owner.
 
-Roles apply to verified users only. Until an operator verifies an account (`verified` on the user, in the admin dashboard; there's no email verification yet), the user can read whatever their roles allow but can't create, change or delete anything or deploy, in any namespace, their personal one included.
+Roles apply to verified users only. Until an operator verifies an account (`verified` on the user, in PocketBase at `/_/`; there's no email verification yet), the user can read whatever their roles allow but can't create, change or delete anything or deploy, in any namespace, their personal one included.
 
 ## Deleting shared namespaces
 
@@ -45,7 +45,7 @@ An owner (or a platform operator) deletes a shared namespace from its Settings p
 
 ## Creating shared namespaces
 
-`platform_config` `namespaces.user_creation` (scope `global`, `true` or `false`) is an on/off switch for users creating shared namespaces. Unset means on. When it's off, the API refuses a user's create with 403, the console hides "Create namespace", and operators create shared namespaces in the admin dashboard. An operator who creates one doesn't become a member; they add its owners as `namespace_members` with role `owner`. Personal namespaces are unaffected: every user still gets one.
+`platform_config` `namespaces.user_creation` (scope `global`, `true` or `false`) is an on/off switch for users creating shared namespaces. Unset means on. When it's off, the API refuses a user's create with 403, the console hides "Create namespace", and operators create shared namespaces in PocketBase at `/_/`. An operator who creates one doesn't become a member; they add its owners as `namespace_members` with role `owner`. Personal namespaces are unaffected: every user still gets one.
 
 ## Limits
 
@@ -60,7 +60,7 @@ A namespace's limits cap what it can be allocated, never what it actually uses a
 Stopped services and builds don't count.
 
 - **Where they come from:** operators set one default for every namespace, personal and shared alike, in `platform_config` (scope `global`), one key per limit with a plain number as its value: `namespaces.limit_cpu` (vCPU, for example `2`), `namespaces.limit_memory_mb` (for example `4096`) and `namespaces.limit_storage_mb` (for example `10240`). A key that isn't set is no default limit; `0` is a limit of none. Anything that isn't a number of 0 or more (or a whole number, for memory and storage) is refused. A namespace's own fields `limit_cpu`, `limit_memory_mb` and `limit_storage_mb` override the default one by one: `0` uses the default, `-1` allows none, and anything above `0` is that namespace's limit. A limit set in neither place is no limit. System namespaces have none.
-- **Who sets them:** operators only, in the admin dashboard. The backend ignores the limit fields in a user's create or update, so members can read their limits but not change them.
+- **Who sets them:** operators only, in PocketBase at `/_/`. The backend ignores the limit fields in a user's create or update, so members can read their limits but not change them.
 - **When they're checked:** only on a change that adds to the namespace's allocation: creating a service, adding cells, a bigger tier, starting a stopped service, creating a volume, or growing one. The change is refused when the namespace's total would go over a limit. Anything that doesn't add (an unchanged save, a release switch, scaling down, an env change) always goes through, so lowering a limit never breaks what's already running; the namespace just can't grow until it's back under.
 - **Seeing them:** `GET /api/namespaces/{id}/usage` returns `{"limits": {...}, "used": {"cpu", "memory_mb", "storage_mb"}}` to the namespace's members.
 
