@@ -47,7 +47,7 @@ frontend/
 ## Layout
 
 - **Sidebar** (shadcn `Sidebar`, collapsible to icons):
-  - **Namespace switcher** at the top: a dropdown of the user's namespaces (personal and shared) with "Create namespace", hidden when `GET /api/platform/info` says `namespace_creation` is off.
+  - **Namespace switcher** at the top: a dropdown of the user's namespaces (personal and shared) with "Create namespace", hidden when `GET /api/platform/info` says `namespace_creation` is off for this user.
   - **Navigation** for the current namespace: Services, Activity, Members, Settings.
   - **Verification notice** under the header while the user's account isn't verified: they can look around, and creating or deploying waits for an administrator. While it shows, the console re-reads the account every 30 seconds, so it goes away on its own once an operator verifies them. Refused writes show the backend's message in a toast.
 - **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the **account menu**: an avatar that opens a popover with the handle and email, the personal namespace, a theme submenu (light, dark, system) and sign out.

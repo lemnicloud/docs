@@ -45,7 +45,11 @@ An owner (or a platform operator) deletes a shared namespace from its Settings p
 
 ## Creating shared namespaces
 
-`platform_config` `namespaces.user_creation` (scope `global`, `true` or `false`) is an on/off switch for users creating shared namespaces. Unset means on. When it's off, the API refuses a user's create with 403, the console hides "Create namespace", and operators create shared namespaces in PocketBase at `/_/`. An operator who creates one doesn't become a member; they add its owners as `namespace_members` with role `owner`. Personal namespaces are unaffected: every user still gets one.
+`platform_config` `namespaces.user_creation` (scope `global`, `true` or `false`) is an on/off switch for users creating shared namespaces. Unset means on. When it's off, the API refuses a user's create with 403 and the console hides "Create namespace". Operators still create shared namespaces in PocketBase at `/_/`.
+
+A single user can be allowed while that switch is off. Operators set `namespace_creator` on the user in PocketBase at `/_/`. The user cannot set it. The account still has to be verified. `GET /api/platform/info` then reports `namespace_creation` true for that user, and the console shows "Create namespace" to them.
+
+An operator who creates a namespace doesn't become a member. They add its owners as `namespace_members` with role `owner`. Personal namespaces are unaffected: every user still gets one.
 
 ## Limits
 

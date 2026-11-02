@@ -20,6 +20,7 @@ Conventions:
 | `verified` | bool | PocketBase built-in. Only verified users create or change anything; operators set it in PocketBase at `/_/` (there's no email verification yet) |
 | `name` | text | |
 | `handle` | text, unique | DNS label of at most 24 characters, with no `--`; also the slug of the user's personal namespace |
+| `namespace_creator` | bool, hidden | Operator grant. While `namespaces.user_creation` is off, this user may still create shared namespaces. Users cannot set it. See [namespaces.md](namespaces.md#creating-shared-namespaces) |
 
 Hooks: on create, creates the user's personal namespace and owner membership in the same transaction. Deleting a user is refused while their personal namespace holds resources.
 
@@ -85,7 +86,7 @@ The keys the backend reads, all with scope `global`. Values are JSON: a string, 
 | `console.host` | string, for example `"console.apps.example.com"` | The console's hostname on the edge (with the edge's `console_upstream`) | No console route |
 | `edge.tls_ask_url` | string, for example `"http://127.0.0.1:3000/internal/tls/ask"` | On-demand certificates, gated by this URL, when the edge has neither a DNS provider nor certificate files | No on-demand certificates |
 | `edge.tls_issuer` | `"acme"` | Who issues on-demand certificates | Caddy's internal CA |
-| `namespaces.user_creation` | `true` or `false` | Whether users can create shared namespaces; see [namespaces.md](namespaces.md#creating-shared-namespaces) | `true` |
+| `namespaces.user_creation` | `true` or `false` | Whether every user can create shared namespaces. A user with `namespace_creator` can still create one when this is `false`. See [namespaces.md](namespaces.md#creating-shared-namespaces) | `true` |
 | `namespaces.limit_cpu` | number of vCPU | Default CPU limit of every namespace; see [namespaces.md](namespaces.md#limits) | No limit |
 | `namespaces.limit_memory_mb` | whole number of MB | Default memory limit | No limit |
 | `namespaces.limit_storage_mb` | whole number of MB | Default total volume size | No limit |
