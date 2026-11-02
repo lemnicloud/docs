@@ -142,7 +142,7 @@ The console speaks about services, not machines. User-facing text never mentions
 
 **shadcn/ui's regular look, with square corners.** No thick borders, offset shadows or other decoration: the default neutral palette, thin borders, subtle hover states.
 
-- **Square corners:** `--radius: 0` and every `--radius-*` token set to `0px` in `@theme`. Round elements (avatars) are made square where they appear. Buttons have a 4px square cut from each corner. The rule is in `theme.css`, so the console and the landing page share it. Text links stay plain. The landing header and hero are plain links, so they use the class `pixel-corners`.
+- **Square corners:** `--radius: 0` and every `--radius-*` token set to `0px` in `@theme`. Round elements (avatars) are made square where they appear. Buttons have a 4px square cut from each corner. The rule is in `theme.css`, so the console and the landing page share it. Text links stay plain. The landing header and hero are plain links, so they use the class `pixel-corners`. A split control uses `pixel-join` and the cut stays on the outer corners. An outline draws its stroke along the cut, so the line stays closed.
 - **Colors:** shadcn's neutral palette. **Purple** is the primary color (primary buttons, the selected sidebar item, checked controls, the slider). **Turquoise** is the focus ring and the halo on the mark. Namespace initials, avatars and empty-state tiles use a purple-to-turquoise gradient (`.brand-gradient`). Success (green), warning (amber) and destructive (red) are for status.
 - **Status is never color alone:** every status shows a dot and a label.
 - **Fonts:** IBM Plex Mono for headings, names, IDs, commits and other code-like text; IBM Plex Serif for body text.
