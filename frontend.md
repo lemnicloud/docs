@@ -54,7 +54,7 @@ frontend/
 
 ## Landing
 
-The public page is `/`, built in this repository (`landing.html`, `src/landing.tsx`, `src/pages/Landing.tsx`) with the same theme as the console. It is for people deploying an app. It talks about git, a public URL, environment variables, private networks, disks, sizes, and FreeBSD as the host. Unfinished work is listed in [architecture.md](architecture.md#mvp-order). The header link Sign in goes to `/app`. Get started, in the header, the hero and the closing card, goes to `/app/login#signup`, which opens the sign-up tab. The hero shows a static preview of a namespace's services next to the headline. How a deploy works is three short cards: Check out, Build, and Roll out. Check out is a git repo at the branch or tag you name. Then come the features, the FreeBSD section, the sizes, and a closing card that asks the reader to deploy a first service.
+The public page is `/`, built in this repository (`landing.html`, `src/landing.tsx`, `src/pages/Landing.tsx`) with the same theme as the console. It is for people deploying an app. It talks about git, a public URL, environment variables, private networks, disks, sizes, and FreeBSD as the host. Unfinished work is listed in [architecture.md](architecture.md#mvp-order). The header link Console goes to `/app`. Get started, in the header, the hero and the closing card, goes to `/app/login#signup`, which opens the sign-up tab. The hero shows a static preview of a namespace's services next to the headline. How a deploy works is three short cards: Check out, Build, and Roll out. Check out is a git repo at the branch or tag you name. Then come the features, the FreeBSD section, the sizes, and a closing card that asks the reader to deploy a first service.
 
 Two parts are server-rendered, both by replacing markers in the HTML. There is no client fetch and no public API for either.
 
@@ -148,7 +148,7 @@ The console speaks about services, not machines. User-facing text never mentions
 - **Status is never color alone:** every status shows a dot and a label.
 - **Fonts:** Geist Sans for body text and headings. Geist Mono for names, IDs, hosts, commits, commands, and the shell.
 - **Dark mode:** class-based (`.dark` on `<html>`), driven by `next-themes`; the default follows the system.
-- **Motion:** only state changes (the deploying pulse, spinners), and none when `prefers-reduced-motion` is set.
+- **Motion:** in the console, only state changes (the deploying pulse, spinners). The landing and sign-in pages also have entrance motion: content rises in on load (`.rise`, staggered with `.rise-1` to `.rise-5`), landing sections rise as they scroll into view (`data-reveal`, set from script only for boxes that start off screen), the hero glow drifts, and the preview's status dots breathe. None of it runs when `prefers-reduced-motion` is set.
 
 Tokens live in `src/styles/theme.css` with shadcn's variable names, so components added with the CLI pick them up unchanged.
 
