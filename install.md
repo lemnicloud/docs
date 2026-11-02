@@ -86,7 +86,7 @@ In the dashboard, as the superuser:
 | `edges` | A name and `admin_url` = `http://127.0.0.1:2019` |
 | `runner_pools` | `name` and overcommit ratios (above 1 oversells; for memory that means cells can end up in swap) |
 | `tier_groups` | At least one per pool: `name`, the pool, and the `display_name` and `description` users see on its card |
-| `tiers` | The tiers for each group: its `group`, CPU, memory, process and open-file limits, optional disk throttles, `public`, `enabled`, `sort_order` |
+| `tiers` | The tiers for each group: its `group`, CPU, memory, process and open-file limits, optional disk throttles (`disk_read_mbps`, `disk_write_mbps`) and network caps (`net_up_mbps`, `net_down_mbps`, in Mbit/s; empty means unlimited; private networks aren't capped), `public`, `enabled`, `sort_order` |
 | `runtimes` | `none`: `base_packages` = `["FreeBSD-set-minimal-jail"]`, the pool in `pools`, `enabled` |
 | `pool_join_tokens` | The pool, and `token_hash` = the SHA-256 of a random token |
 

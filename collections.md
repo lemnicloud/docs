@@ -135,7 +135,7 @@ A runner pool has tier groups, and a tier group has tiers. Users pick a group, t
 | `memory_mb` | number | Disk is not part of a tier; see `volumes` |
 | `max_processes`, `max_open_files` | number | |
 | `disk_read_mbps`, `disk_write_mbps` | number | Disk read and write throttles per cell, in MiB/s. Empty means no limit. Reads count only when they go to disk |
-| `net_up_mbps`, `net_down_mbps` | number | Network caps per cell, in Mbit/s, for the internet and the load balancer (not private networks). Empty means no limit. Planned: the field doesn't exist yet |
+| `net_up_mbps`, `net_down_mbps` | number | Network caps per cell, in Mbit/s, for the internet and the load balancer. Private networks aren't capped. Empty means no limit |
 | `public` | bool | Non-public tiers must be granted to a namespace (later) |
 | `sort_order` | number | |
 | `enabled` | bool | |
