@@ -77,7 +77,7 @@ URLs carry the namespace (see [namespaces.md](namespaces.md#console-and-cli)). T
 | `/app/ns/{ns}/services/{service}` | Service: Overview, Deployments, Environment, Settings tabs |
 | `/app/ns/{ns}/activity` | Every deploy and env change in the namespace |
 | `/app/ns/{ns}/members` | Members and roles |
-| `/app/ns/{ns}/settings` | Namespace details, and a **Limits** card: CPU, memory and volume space allocated against each limit (a bar per limit, or "No limit"). For owners of a shared namespace, a **Delete namespace** card: it lists what's still in the namespace (services, volumes) with links, keeps Delete disabled until those are gone, and asks for the slug to confirm |
+| `/app/ns/{ns}/settings` | Namespace details, and a **Limits** card: CPU, memory, volume space and private networks against each limit (a bar per limit, or "No limit"). For owners of a shared namespace, a **Delete namespace** card: it lists what's still in the namespace (services, volumes) with links, keeps Delete disabled until those are gone, and asks for the slug to confirm |
 
 ## Screens
 
@@ -115,7 +115,7 @@ On a service's **Settings** tab, a **Volumes** card lists its attached volumes w
 
 ### Networks
 
-`/ns/$ns/networks`, in the sidebar between Services and Activity. One card per network: name, IP range, and its services with their private names (`<service>.<network>.internal`). **Create network** opens a dialog with the name and an IP range prefilled with a `/16` that doesn't overlap the namespace's other networks; the console checks the range with the backend's rules as you type. Delete is disabled while a network has services. See [networks.md](networks.md).
+`/ns/$ns/networks`, in the sidebar between Services and Activity. One card per network: name, IP range, and its services with their private names (`<service>.<network>.internal`). **Create network** opens a dialog with the name and an IP range prefilled with a `/16` that doesn't overlap the namespace's other networks. The console checks the range with the backend's rules as you type. Create stays disabled once the namespace is at its private-network limit, and the page says how many it can have. Delete is disabled while a network has services. See [networks.md](networks.md).
 
 ### Service page
 

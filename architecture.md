@@ -393,7 +393,7 @@ The rctl man page says the IOPS counters are approximations, and that write coun
 - **Changing tier across pools** (`x2` → `ax2`) changes the architecture, so the repository must contain a binary for the new one.
 - **Editing a tier** doesn't change running cells. Each cell stores the CPU, memory and limits it was placed with, so the scheduler's accounting stays correct. New values apply on the next rollout, and operators get a "roll out tier change" action to apply them to every service on that tier.
 - **Runtimes** are built per pool (see [Runtimes](#runtimes)), so every pool has versions for its own architecture.
-- **Namespaces** can use all public tiers. Limits cap a namespace's total CPU and memory across its running services, and its total volume size (see [namespaces.md](namespaces.md#limits)).
+- **Namespaces** can use all public tiers. Limits cap a namespace's total CPU and memory across its running services, its total volume size, and how many private networks it may have (see [namespaces.md](namespaces.md#limits)).
 
 ## Runner
 

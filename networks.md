@@ -6,7 +6,7 @@ Without a network, a service stays fully isolated: cells never talk to each othe
 
 ## Model
 
-- **A namespace owns its networks.** Creating one is opt-in: a namespace has no network until someone creates one.
+- **A namespace owns its networks.** Creating one is opt-in: a namespace has no network until someone creates one. How many it may have is a namespace limit (`network_limit`, default `namespaces.network_limit`). See [namespaces.md](namespaces.md#limits).
 - **A network is one IP range,** chosen by the user from RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), with a prefix from `/8` to `/28`. There are no subnets inside it.
 - **Ranges may overlap across namespaces** (namespace A can use `10.0.0.0/16` while namespace B uses `10.0.0.0/8`), but not within one namespace, so networks can be connected later without renumbering.
 - **A service joins at most one network.** Every cell of the service gets one extra interface in it.

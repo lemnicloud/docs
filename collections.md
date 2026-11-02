@@ -90,6 +90,7 @@ The keys the backend reads, all with scope `global`. Values are JSON: a string, 
 | `namespaces.limit_cpu` | number of vCPU | Default CPU limit of every namespace; see [namespaces.md](namespaces.md#limits) | No limit |
 | `namespaces.limit_memory_mb` | whole number of MB | Default memory limit | No limit |
 | `namespaces.limit_storage_mb` | whole number of MB | Default total volume size | No limit |
+| `namespaces.network_limit` | whole number | Default number of private networks a namespace may have | No limit |
 
 The `namespaces.*` values are checked on save. Runners receive every `global` and `runner:<id>` value in their watch snapshot but don't use any yet.
 
@@ -208,6 +209,7 @@ See [namespaces.md](namespaces.md) for the model.
 | `limit_cpu` | number | This namespace's vCPU limit. `0` uses the platform default, `-1` allows none, above `0` is its own limit. Operators only; ignored when users send it. See [namespaces.md](namespaces.md#limits) |
 | `limit_memory_mb` | number | The same, for memory in MB |
 | `limit_storage_mb` | number | The same, for total volume size in MB |
+| `network_limit` | number | The same, for how many private networks the namespace may have. The platform default is `namespaces.network_limit` |
 | `readers`, `writers`, `admins` | → users (many) | Maintained by a hook from `namespace_members`; used by access rules |
 | `egress_ip` | text | Later: optional static outbound IP |
 
