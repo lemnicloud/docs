@@ -23,7 +23,7 @@ A personal namespace is internal to its user:
 
 - Namespace slugs are unique DNS labels of at most 24 characters, with no `--`: `^[a-z0-9]+(-[a-z0-9]+)*$`. User handles have the same rules, because a personal namespace's slug is its user's handle. `--` is reserved for the public hostname, which is `<name>--<slug>`.
 - Handles and shared namespace slugs share one name space, so a team cannot take a slug that looks like someone's personal namespace, and vice versa.
-- Reserved slugs: `system`, `admin`, `api`, `app`, `www`, `root`, plus anything starting with `angel`.
+- Reserved slugs: `system`, `admin`, `api`, `app`, `www`, `root`. A handle or slug may start with `angel`.
 - Service names are unique within a namespace. A web service's hostname is `<name>--<namespace slug>.<services domain>` (see [architecture.md](architecture.md#domains)). The namespace owns the service; the name itself is not prefixed.
 
 ## Roles
