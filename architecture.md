@@ -388,7 +388,16 @@ The rctl man page says the IOPS counters are approximations, and that write coun
 
   A tier with neither field set gets no pipes and no `dnpipe`. With only one set, both pipes still exist and the other is configured with `bw 0`, which dummynet treats as unlimited, so the rules keep one shape.
 - **Host setup:** `dummynet_load="YES"` in `loader.conf`, next to `kern.racct.enable=1`, so the module is there after a reboot. The runner's Ansible playbook writes that line and loads dummynet immediately, so applying it needs no reboot. The runner also loads the module itself the first time a capped cell starts. `pf.conf` doesn't change.
+- **`io_fast`:** the runner sets `net.inet.ip.dummynet.io_fast=1` whenever it makes sure dummynet is loaded, so a packet whose pipe has no backlog goes straight through instead of waiting for the next clock tick. Without it, a cell capped in both directions falls well short of its caps: the ACKs for one direction wait a tick each in the other direction's pipe, and at `kern.hz=100` (the dev VM and the edge host) that held caps of 50 up and 50 down to 25 and 18 Mbit/s, and 100/100 to 39 and 34.
 - **Builds** get the same caps, as they get the same disk throttles: a build runs in its own jail on its own `epair`, with the service's tier (`build_resources`), so its outbound rule takes the same two pipes. That also slows dependency downloads on small tiers.
+
+Measured on the dev VM (FreeBSD 15.1, arm64, `kern.hz=100`), with a throwaway jail linked by the runner's own code (`go test -tags nethost` in the runner repository, run as root on the host):
+
+- **Through the load balancer**, both directions capped at once, every pair held at 94 to 97% of its caps: 20/50 gave 19.3 and 48.4 Mbit/s, 50/50 gave 47.4 and 48.4, 100/100 gave 94.2 and 95.0. Uncapped, the same path ran at 5 to 13 Gbit/s.
+- **One direction capped:** an up cap of 1 Mbit/s left downloads at 47.9 of their 50, and with up capped at 20 and down unset, uploads into the cell ran at about 1 Gbit/s, so `bw 0` is unlimited.
+- **Through the internet**, each packet passes its pipe once even with NAT on the way out: a 1 Mbit/s down cap gave 0.8 and 0.9, and 2 gave 1.6 (passing twice would halve them). The VM's own link (about 2 to 8 Mbit/s down and 1.6 up, varying from run to run) was too slow and unsteady to measure caps near its speed.
+- **Teardown** left no pipes, interfaces, jails or anchor rules, and the runner loaded dummynet on a host where it wasn't loaded.
+- **Not measured:** private networks, which by construction never reach the platform `epair`.
 
 **Swap and overselling.** FreeBSD has no per-jail "never swap" switch (nothing like Linux's `memory.swap.max=0`). Whether cells' memory stays in RAM therefore depends on the pool: with `memory_overcommit` at `1.0` or below, nothing gives the kernel a reason to page jail memory out; above it, the operator oversells memory, and when enough cells are busy at once the host pages some of their memory out to swap (or, without swap, the kernel kills processes). Each cell's own cap holds either way:
 
