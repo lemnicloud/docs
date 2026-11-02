@@ -2,7 +2,7 @@
 
 The console is a **client-rendered single-page app** served under `/app` on the console host. It should feel like a professional PaaS dashboard (Vercel, Render, Fly): a sidebar, cards, quiet chrome, and guided flows instead of raw forms.
 
-- **Not server-rendered.** The console build is plain HTML, JS and CSS files. There is no frontend server process. The public page's sizes block is the exception: the backend fills it when it serves `/` (see [Landing](#landing)).
+- **Not server-rendered.** The console build is plain HTML, JS and CSS files. There is no frontend server process. The backend fills two things when it serves a page: the sizes block on `/`, and the sample host on `/` and in the console document (see [Landing](#landing)).
 - **SPA.** One `index.html` and a client-side router.
 - **Not a PWA.** No service worker, no web app manifest, no install prompt, no offline mode. A new deploy takes effect on the next page load.
 - The console talks to the backend's PocketBase API directly.
@@ -34,12 +34,14 @@ frontend/
     components/site-header.tsx    top bar: sidebar toggle, breadcrumbs, account menu
     components/service-controls.tsx  tier group picker, tier slider, cell stepper, runtime picker, env editor
     components/status.tsx         service, cell and deployment status (dot + label)
+    components/logo.tsx           the pixel mark (keep in step with landing.html and the favicon)
     lib/pb.ts                     PocketBase client and record types
     lib/format.ts                 time ago, sizes, repo parsing, .env parsing
     landing.tsx                   public page entry (two React roots around the sizes block)
     pages/                        Login, Overview, NewService, Service, Namespace (activity, members, settings), Landing
     styles/theme.css              tokens below
-  landing.html                    public page shell, including the sizes marker
+  landing.html                    public page shell, including the sizes marker and a copy of the mark
+  public/favicon.svg              the same mark, for the browser tab
 ```
 
 ## Layout
@@ -54,7 +56,11 @@ frontend/
 
 The public page is `/`, built in this repository (`landing.html`, `src/landing.tsx`, `src/pages/Landing.tsx`) with the same theme as the console. It is for people deploying an app. It talks about git, a public URL, environment variables, private networks, disks, sizes, and FreeBSD as the host. Anything that is not built yet is labeled "Not ready". Sign up goes to `/app/login#signup`, which opens the sign-up tab. The console stays at `/app`.
 
-The sizes block is the one server-rendered part. `landing.html` leaves `<!-- angel-sizes -->` between the two React roots. On each `GET /` the backend replaces that marker with HTML from the same tier groups the console lists for a signed-in user. Each group is its own heading (its display name, or its name) and, when it has one, its description, then one table of that group's tiers (name, CPU, memory, price). Groups follow `sort_order`, then name. Tiers inside a group follow `sort_order`, then memory. A group appears only when it has an enabled public tier and an enabled runtime for its pool. The price column says "Not set". With nothing to show, the block says "No sizes are turned on yet." There is no public sizes API. The response uses `Cache-Control: no-cache`. The Vite dev server does not fill the marker. Only the backend does. The rest of the page stays the static build.
+Two parts are server-rendered, both by replacing markers in the HTML. There is no client fetch and no public API for either.
+
+The sizes block: `landing.html` leaves `<!-- angel-sizes -->` between the two React roots. On each `GET /` the backend replaces that marker with HTML from the same tier groups the console lists for a signed-in user. Each group is its own heading (its display name, or its name) and, when it has one, its description, then one table of that group's tiers (name, CPU, memory, price). Groups follow `sort_order`, then name. Tiers inside a group follow `sort_order`, then memory. A group appears only when it has an enabled public tier and an enabled runtime for its pool. The price column says "Not set". With nothing to show, the block says "No sizes are turned on yet."
+
+The sample host: the page shows `my-app--angel` followed by `<!-- angel-domain -->`. The backend replaces that marker with a dot and the global `platform_config` value `services.domain`. An unset domain leaves the name with no suffix. The same marker is in the console document, inside the sign-in page's service list. The response uses `Cache-Control: no-cache`. The Vite dev server does not fill either marker. Only the backend does. The rest of the page stays the static build.
 
 Class names that appear only in that HTML are repeated in a hidden `template` in `landing.html`, so the stylesheet includes them.
 
@@ -136,8 +142,8 @@ The console speaks about services, not machines. User-facing text never mentions
 
 **shadcn/ui's regular look, with square corners.** No thick borders, offset shadows or other decoration: the default neutral palette, thin borders, subtle hover states.
 
-- **Square corners:** `--radius: 0` and every `--radius-*` token set to `0px` in `@theme`. Round elements (avatars) are made square where they appear.
-- **Colors:** shadcn's neutral palette. **Purple** is the primary color (primary buttons, the selected sidebar item, checked controls, the slider). **Turquoise** is the focus ring. The brand mark and avatars use a purple-to-turquoise gradient (`.brand-gradient`). Success (green), warning (amber) and destructive (red) are for status.
+- **Square corners:** `--radius: 0` and every `--radius-*` token set to `0px` in `@theme`. Round elements (avatars) are made square where they appear. Buttons have a 4px square cut from each corner. The rule is in `theme.css`, so the console and the landing page share it. Text links stay plain. The landing header and hero are plain links, so they use the class `pixel-corners`.
+- **Colors:** shadcn's neutral palette. **Purple** is the primary color (primary buttons, the selected sidebar item, checked controls, the slider). **Turquoise** is the focus ring and the halo on the mark. Namespace initials, avatars and empty-state tiles use a purple-to-turquoise gradient (`.brand-gradient`). Success (green), warning (amber) and destructive (red) are for status.
 - **Status is never color alone:** every status shows a dot and a label.
 - **Fonts:** IBM Plex Mono for headings, names, IDs, commits and other code-like text; IBM Plex Serif for body text.
 - **Dark mode:** class-based (`.dark` on `<html>`), driven by `next-themes`; the default follows the system.
@@ -145,8 +151,16 @@ The console speaks about services, not machines. User-facing text never mentions
 
 Tokens live in `src/styles/theme.css` with shadcn's variable names, so components added with the CLI pick them up unchanged.
 
+### Mark
+
+The product mark is a puffy pixel cloud with a halo, on a 20 by 13 grid. It is drawn with `shape-rendering: crispEdges`, so the squares stay sharp at any size. The halo uses `--brand-turquoise`. The outline is `#7a62d6`, the cloud is `#c4b5ff`, the highlight is `#efeaff`, the eyes and mouth are `#3b2a6b`, and the cheeks are `#f27fae`.
+
+The word `angelcloud` sits beside it, in IBM Plex Mono, on the landing page and the sign-in page. The favicon is the same cloud and halo in a 16 by 16 tile, with the eyes only. A favicon cannot see the theme, so its halo is the fixed color `#3fd0b9`.
+
+Three copies have to match: `src/components/logo.tsx`, the inline SVG in `landing.html`, and `public/favicon.svg`. The FreeBSD logo in the FreeBSD section is a separate credit, and it is not part of this mark.
+
 ## Serving
 
 - `npm run build` writes `dist/`, including `index.html` (the console) and `landing.html` (the public page).
-- **v0:** the backend serves both: `angelcloud-backend serve --consoleDir <dist>` registers `/app/*` (with SPA fallback to `index.html`) and serves `landing.html` at `/`, filling the sizes block on each request, next to `/api/*` and `/_/*`, on port 3000. `/` is sent with `Cache-Control: no-cache`. A build without `landing.html` still redirects `/` to `/app/`.
-- **Later, through the edge:** a release copies `dist/` to each edge host and the backend renders a static Caddy route for the console host. `/` stays a backend response so the sizes block stays current. `/app` uses `try_files {path} /app/index.html` and `file_server`. Hashed files under `/app/assets/` get `Cache-Control: public, max-age=31536000, immutable` and `index.html` gets `no-cache`, plus the CSP header above. `/api/*` and `/_/*` go to the backend, so API calls stay same-origin and need no CORS.
+- **v0:** the backend serves both: `angelcloud-backend serve --consoleDir <dist>` registers `/app/*` (built files as static, SPA fallback and `index.html` filled per request) and serves `landing.html` at `/`, filling the sizes block and the sample host on each request, next to `/api/*` and `/_/*`, on port 3000. `/` and the console document are sent with `Cache-Control: no-cache`. A build without `landing.html` still redirects `/` to `/app/`.
+- **Later, through the edge:** a release copies `dist/` to each edge host and the backend renders a static Caddy route for the console host. `/` and `index.html` stay backend responses so the sizes block and the sample host stay current. Hashed files under `/app/assets/` get `Cache-Control: public, max-age=31536000, immutable`, plus the CSP header above. `/api/*` and `/_/*` go to the backend, so API calls stay same-origin and need no CORS.

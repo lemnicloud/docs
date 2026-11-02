@@ -65,7 +65,7 @@ tier               a named cell size (CPU, memory, limits) tied to one runner po
 |---|---|---|
 | `docs` | Markdown | Design docs (this repository) |
 | `backend` | Go | PocketBase as a framework: collections, hooks, scheduler, internal watch API, log and metrics query proxies |
-| `frontend` | TypeScript | Client-rendered SPA console served under `/app`, and the public landing page at `/`. The sizes block on that page is filled by the backend. Not a PWA (see [frontend.md](frontend.md)) |
+| `frontend` | TypeScript | Client-rendered SPA console served under `/app`, and the public landing page at `/`. The backend fills that page's sizes block and its sample host. Not a PWA (see [frontend.md](frontend.md)) |
 | `runner` | Go | Per-host agent: runtime builds, service builds, jails, ZFS, networking, config injection, log capture, metrics |
 | `load-balancer` | — | Caddy build recipe (`xcaddy`), rc.d setup and install instructions for admins; nothing that runs |
 
@@ -73,7 +73,7 @@ Shared types for the internal API live in the backend's `api` package (`angelclo
 
 ## Domains
 
-- **Console:** `angelcloud.example`. `/` is the public landing page. The backend reads `landing.html` and fills the sizes block on each request, one table per tier group. `/app/*` serves the console's static files, `/api/*` and `/_/*` go to PocketBase.
+- **Console:** `angelcloud.example`. `/` is the public landing page. The backend reads `landing.html` and, on each request, fills the sizes block (one table per tier group) and the sample host from `services.domain`. It fills that same host into the console's `index.html`. `/app/*` serves the console's static files, `/api/*` and `/_/*` go to PocketBase.
 - **Services:** `<service>--<namespace slug>.angelapps.example`, for example `odoo--acme.angelapps.example`. A separate registrable domain, so services cannot set cookies on the console domain. Add it to the Public Suffix List later so services cannot set cookies for each other. Only `web` services get a subdomain and routes; `worker` and `cron` services have none. The name and the slug are one label, joined by `--`, so one wildcard certificate still covers every service. A slug cannot contain `--`, so the separator is the last `--` even when the service name has hyphens: `my-app` in `acme` is `my-app--acme`, and `my` in `app-acme` is `my--app-acme`.
 - Service names are unique within a namespace, not across the platform. They are DNS labels of 3 to 37 characters (`^[a-z0-9][a-z0-9-]{1,35}[a-z0-9]$`), so `--` and a 24-character namespace slug still fit in one 63-character label. At least 3, because with a 2-character name the `--` would be the label's 3rd and 4th characters, a form DNS reserves for internationalized names (`xn--`) and that Let's Encrypt and strict IDNA libraries refuse. A few names are reserved (`www`, `api`, `admin`, `app`, `status`, ...).
 - Custom domains are optional, verified per namespace, and served with Caddy on-demand TLS.
