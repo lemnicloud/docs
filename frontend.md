@@ -20,7 +20,7 @@ The console is a **client-rendered single-page app** served under `/app` on the 
 | Theme switching | `next-themes`: light, dark or system, chosen in the account menu |
 | Toasts | `sonner` |
 | Icons | lucide-react |
-| Fonts | Geist Mono, self-hosted via `@fontsource/geist-mono` |
+| Fonts | Geist Sans and Geist Mono, self-hosted via `@fontsource/geist-sans` and `@fontsource/geist-mono` |
 
 ### Repository layout
 
@@ -54,11 +54,11 @@ frontend/
 
 ## Landing
 
-The public page is `/`, built in this repository (`landing.html`, `src/landing.tsx`, `src/pages/Landing.tsx`) with the same theme as the console. It is for people deploying an app. It talks about git, a public URL, environment variables, private networks, disks, sizes, and FreeBSD as the host. Unfinished work is listed in [architecture.md](architecture.md#mvp-order). The header link Console goes to `/app`. Sign up, in the header and in the hero, goes to `/app/login#signup`, which opens the sign-up tab. How a deploy works is three short cards: Checkout, Build, and Start. Checkout is a git repo at the branch or tag you name. The line above the cards says the same.
+The public page is `/`, built in this repository (`landing.html`, `src/landing.tsx`, `src/pages/Landing.tsx`) with the same theme as the console. It is for people deploying an app. It talks about git, a public URL, environment variables, private networks, disks, sizes, and FreeBSD as the host. Unfinished work is listed in [architecture.md](architecture.md#mvp-order). The header link Sign in goes to `/app`. Get started, in the header, the hero and the closing card, goes to `/app/login#signup`, which opens the sign-up tab. The hero shows a static preview of a namespace's services next to the headline. How a deploy works is three short cards: Check out, Build, and Roll out. Check out is a git repo at the branch or tag you name. Then come the features, the FreeBSD section, the sizes, and a closing card that asks the reader to deploy a first service.
 
 Two parts are server-rendered, both by replacing markers in the HTML. There is no client fetch and no public API for either.
 
-The sizes block: `landing.html` leaves `<!-- angel-sizes -->` between the two React roots. On each `GET /` the backend replaces that marker with HTML from the same tier groups the console lists for a signed-in user. Each group is its own heading (its display name, or its name) and, when it has one, its description, then one table of that group's tiers (name, CPU, memory, price). Groups follow `sort_order`, then name. Tiers inside a group follow `sort_order`, then memory. A group appears only when it has an enabled public tier and an enabled runtime for its pool. The price column says "Not set". With nothing to show, the block says "No sizes are turned on yet."
+The sizes block: `landing.html` leaves `<!-- angel-sizes -->` between the two React roots. On each `GET /` the backend replaces that marker with HTML from the same tier groups the console lists for a signed-in user. Each group is its own heading (its display name, or its name) and, when it has one, its description, then a grid with one card per tier: its name, CPU, memory and, when the tier sets them, its disk read and write limits. Groups follow `sort_order`, then name. Tiers inside a group follow `sort_order`, then memory. A group appears only when it has an enabled public tier and an enabled runtime for its pool. Prices are not shown. With nothing to show, the block says "No sizes are offered yet."
 
 The sample host: the page shows `my-app--angel` followed by `<!-- angel-domain -->`. The backend replaces that marker with a dot and the global `platform_config` value `services.domain`. An unset domain leaves the name with no suffix. The same marker is in the console document, inside the sign-in page's service list. The response uses `Cache-Control: no-cache`. The Vite dev server does not fill either marker. Only the backend does. The rest of the page stays the static build.
 
@@ -143,10 +143,10 @@ The console speaks about services, not machines. User-facing text never mentions
 
 **shadcn/ui's regular look, with square corners.** No thick borders, offset shadows or other decoration: the default neutral palette, thin borders, subtle hover states.
 
-- **Square corners:** `--radius: 0` and every `--radius-*` token set to `0px` in `@theme`. A 4px square is cut from each corner of the shared boxes: buttons, inputs, textareas, selects, cards, alerts, badges, tabs, dialogs, popovers, menus, avatars, skeletons, and the sidebar items. The rule is in `theme.css`, so the console and the landing page share it. Text links stay plain. A hand-built box uses the class `pixel-corners`. A split control uses `pixel-join` and the cut stays on the outer corners. An edge draws a 1px stroke along the cut, so the line stays closed.
+- **Square corners:** `--radius: 0` and every `--radius-*` token set to `0px` in `@theme`. A 4px square is cut from each corner of the shared boxes: buttons, inputs, textareas, selects, cards, alerts, badges, tabs, dialogs, popovers, menus, avatars, and skeletons. Sidebar items stay plain rectangles. The rule is in `theme.css`, so the console and the landing page share it. Text links stay plain. A hand-built box uses the class `pixel-corners`. A split control uses `pixel-join` and the cut stays on the outer corners. A bordered box keeps its own background and makes its CSS border transparent; an `::after` layer clipped to a 1px ring (`--pixel-ring`) draws the edge along the cut, so the line stays closed. Its color is `--pixel-stroke`, set in `theme.css` per kind of box and state (hover, selected, invalid), not with utility classes. A clickable card sets `data-interactive` to get the hover stroke. Focus is an inset 2px outline in the ring color, so the clip doesn't cut it off.
 - **Colors:** shadcn's neutral palette. **Purple** is the primary color (primary buttons, the selected sidebar item, checked controls, the slider). **Turquoise** is the focus ring and the halo on the mark. Namespace initials, avatars and empty-state tiles use a purple-to-turquoise gradient (`.brand-gradient`). Success (green), warning (amber) and destructive (red) are for status.
 - **Status is never color alone:** every status shows a dot and a label.
-- **Fonts:** Geist Mono for body text, headings, names, IDs, commits, and the shell.
+- **Fonts:** Geist Sans for body text and headings. Geist Mono for names, IDs, hosts, commits, commands, and the shell.
 - **Dark mode:** class-based (`.dark` on `<html>`), driven by `next-themes`; the default follows the system.
 - **Motion:** only state changes (the deploying pulse, spinners), and none when `prefers-reduced-motion` is set.
 
@@ -156,7 +156,7 @@ Tokens live in `src/styles/theme.css` with shadcn's variable names, so component
 
 The product mark is a puffy pixel cloud with a halo, on a 20 by 13 grid. It is drawn with `shape-rendering: crispEdges`, so the squares stay sharp at any size. The halo uses `--brand-turquoise`. The outline is `#7a62d6`, the cloud is `#c4b5ff`, the highlight is `#efeaff`, the eyes and mouth are `#3b2a6b`, and the cheeks are `#f27fae`.
 
-The word `angelcloud` sits beside it, in Geist Mono, on the landing page and the sign-in page. The favicon is the same cloud and halo in a 16 by 16 tile, with the eyes only. A favicon cannot see the theme, so its halo is the fixed color `#3fd0b9`.
+The word `angelcloud` sits beside it, in Geist Sans semibold, on the landing page and the sign-in page. The favicon is the same cloud and halo in a 16 by 16 tile, with the eyes only. A favicon cannot see the theme, so its halo is the fixed color `#3fd0b9`.
 
 Three copies have to match: `src/components/logo.tsx`, the inline SVG in `landing.html`, and `public/favicon.svg`. The FreeBSD logo in the FreeBSD section is a separate credit, and it is not part of this mark.
 
