@@ -114,7 +114,7 @@ Field-level schemas and access rules: [collections.md](collections.md).
 | `namespaces`, `namespace_members` | Ownership and access. See [namespaces.md](namespaces.md). |
 | `services` | Name, namespace, `type`, cron schedule, `repo_url`, `ref` (branch, default `master`), `root_dir`, `runtime`, `entrypoint`, `port`, health path, `tier`, `cell_count`, `desired_state` (running/stopped), autostart policy, plus `release` (what its cells should run) and `env_version`, both written by the backend |
 | `cells` | One jail running one release of a service: release, runner, slot, tier, placed resources, `desired_state`, plus `actual_state`, ip, `ready_at`, restarts and last exit reason reported by its runner |
-| `env_vars` | A service's environment variables: key, value, secret flag, and a hidden `secret_value`. Written only through `PUT /api/services/{id}/env`. |
+| `env_vars` | A service's environment variables: key, value, secret flag, an `immutable` flag, and a hidden `secret_value`. Written only through `PUT /api/services/{id}/env`. |
 | `runtimes` | Operator-managed runtime definitions: packages, files, setup commands, envs, smoke tests, pools. See [Runtimes](#runtimes). |
 | `runtime_versions` | Built runtime versions per pool, written by runners: version, definition hash, status, snapshot, FreeBSD version, packages, audit |
 | `runner_pools` | Platform-managed: name, overcommit ratios, labels, join tokens. See [Runner pools and tiers](#runner-pools-and-tiers). |
@@ -170,7 +170,7 @@ Inside the runner, a built runtime version is a read-only ZFS dataset called a *
 | `files` | (none) | Extra files written into the template: path, contents, mode |
 | `setup_commands` | (none) | Commands run in a chroot of the template after packages are installed. Operator-only. |
 | `envs` | (none) | Fixed environment variables set for every entrypoint on this runtime, as plain key/value pairs with no templating. Set by the operator, not by users. |
-| `required_envs` | `{"POSTGRES_PASSWORD": {"secret": true, "description": "Used on first start"}}` | Variables the user must set before a service on this runtime deploys. `secret` forces the value to be stored as a secret. Not part of the definition hash |
+| `required_envs` | `{"POSTGRES_PASSWORD": {"secret": true, "immutable": true, "description": "Used on first start"}}` | Variables the user must set before a service on this runtime deploys. `secret` forces the value to be stored as a secret. `immutable` locks the value after it is first saved. The flag is never cleared. The variable can be removed once it is no longer required. Not part of the definition hash |
 | `min_cpu`, `min_memory_mb` | `0.5`, `512` | Smallest tier a service on this runtime may use. Zero means no minimum. Not part of the definition hash |
 | `smoke_tests` | `node --version`, `node -e "require('node:https')"` | Must pass in a throwaway jail before a version is published |
 | `pools` | `aarch64` | Runner pools to build it for |
@@ -274,7 +274,7 @@ An application service has **no repository**: no checkout, no build, no ref. Its
 
 Cells get their own System V IPC namespace (`sysvshm`, `sysvsem` and `sysvmsg` set to `new`), since PostgreSQL keeps a small System V shared memory segment even with mmap'd shared buffers. Each jail's IPC objects are invisible to every other jail and to the host.
 
-PostgreSQL as an application, as on the dev VM: `packages` `["postgresql18-server"]`, `files` with a start script at `/usr/local/bin/angel-postgres` (mode `0755`), `entrypoint` that path, `default_port` `5432`, `private` on, and `required_envs` `{"POSTGRES_PASSWORD": {"secret": true, "description": "Superuser password. Used only the first time the database is created."}}`. The script refuses to start without a volume at `/srv/data`, runs `initdb` there on first start from that secret (SCRAM authentication, connections allowed from the network), and runs `postgres` with no Unix socket (the jail root is read-only) and System V dynamic shared memory.
+PostgreSQL as an application, as on the dev VM: `packages` `["postgresql18-server"]`, `files` with a start script at `/usr/local/bin/angel-postgres` (mode `0755`), `entrypoint` that path, `default_port` `5432`, `private` on, and `required_envs` `{"POSTGRES_PASSWORD": {"secret": true, "immutable": true, "description": "Superuser password. Used only the first time the database is created."}}`. The script refuses to start without a volume at `/srv/data`, runs `initdb` there on first start from that secret (SCRAM authentication, connections allowed from the network), and runs `postgres` with no Unix socket (the jail root is read-only) and System V dynamic shared memory.
 
 ### Builds
 
@@ -526,7 +526,7 @@ Services are configured the way Heroku, Fly and Render do it: with **environment
 - **Secrets are variables too.** A variable marked secret is write-only: its value lives in a hidden field, the API never returns it, and the console shows `••••`. Encryption at rest comes later.
 - **Every change is a release.** Like `heroku config:set`, changing the variables makes a new release of the running code (same commit, `reason: env`) and rolls the cells onto it without downtime. There is no reload-in-place: a process sees its environment once, at start.
 - **The platform's variables always win:** `PORT`, `ANGEL_SERVICE_NAME`, `ANGEL_RELEASE_VERSION`, `ANGEL_GIT_COMMIT`, `ANGEL_CELL_ID`, `ANGEL_CELL_SLOT`, and the account basics (`HOME`, `USER`, `PATH`, `SHELL`). Names starting with `ANGEL_`, and those, are refused for user variables. Precedence: runtime `envs` < user variables < platform variables.
-- **A runtime can require variables** (`required_envs`). A deploy, and any save of the service's variables, is refused until each one is set and non-empty. One marked `secret` has to be stored as a secret. A name the runtime already sets in `envs` can't also be required.
+- **A runtime can require variables** (`required_envs`). A deploy, and any save of the service's variables, is refused until each one is set and non-empty. One marked `secret` has to be stored as a secret. One marked `immutable` is stored with that flag on its `env_vars` row. The first save sets the value. A later save cannot change it, and the flag is never cleared. The variable can be removed once the runtime no longer requires it. A name the runtime already sets in `envs` can't also be required.
 - **Delivery into the jail:** the runner writes the complete environment to an env file in the cell's private directory on host tmpfs (never ZFS), mounted at `/var/run` inside the jail. The directory is searchable by the service user so it can read the linker hints; the env file itself is readable by root only. The jail's start script loads it and starts the entrypoint under `daemon(8)` as `svc`, so the process gets the variables in its environment but can't read the file. Tested on the dev VM, including a secret.
 
 ## Networking

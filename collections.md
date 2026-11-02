@@ -161,7 +161,7 @@ Users can read enabled tiers they are allowed to use.
 | `files` | json | Path, contents, mode |
 | `setup_commands` | json | Run in a chroot after packages are installed |
 | `envs` | json | Fixed key/value pairs, no templating |
-| `required_envs` | json | Variables a service must set before it deploys: `{"POSTGRES_PASSWORD": {"secret": true, "description": "Used on first start"}}`. `secret` means the value has to be stored as a secret. `description` is optional |
+| `required_envs` | json | Variables a service must set before it deploys: `{"POSTGRES_PASSWORD": {"secret": true, "immutable": true, "description": "Used on first start"}}`. `secret` means the value has to be stored as a secret. `immutable` means the value is set when the service is created and cannot be changed afterwards. `description` is optional |
 | `smoke_tests` | json | Commands that must pass before a version is published |
 | `pools` | → runner_pools (many) | Pools to build it for |
 | `audit_policy` | select | `warn`, `fail` |
@@ -280,6 +280,7 @@ A service's environment variables. Readable by the namespace; written only throu
 | `key` | text | `^[A-Za-z_][A-Za-z0-9_]*$`; unique per service; not `PORT`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `PATH` or `ANGEL_*` |
 | `value` | text | Empty for secrets |
 | `secret` | bool | Write-only: the value can never be read back |
+| `immutable` | bool | Set from the runtime's `required_envs` when the variable is first saved. The value cannot be changed afterwards, and the flag is never cleared. The variable can be removed once the runtime no longer requires it |
 | `secret_value` | text, hidden | A secret's value; never returned by the API. Encryption at rest comes later. |
 
 ### `releases` · v0
