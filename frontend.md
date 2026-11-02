@@ -54,7 +54,7 @@ frontend/
 
 ## Landing
 
-The public page is `/`, built in this repository (`landing.html`, `src/landing.tsx`, `src/pages/Landing.tsx`) with the same theme as the console. It is for people deploying an app. It talks about git, a public URL, environment variables, private networks, disks, sizes, and FreeBSD as the host. Anything that is not built yet is labeled "Not ready". Sign up goes to `/app/login#signup`, which opens the sign-up tab. The console stays at `/app`.
+The public page is `/`, built in this repository (`landing.html`, `src/landing.tsx`, `src/pages/Landing.tsx`) with the same theme as the console. It is for people deploying an app. It talks about git, a public URL, environment variables, private networks, disks, sizes, and FreeBSD as the host. Anything that is not built yet is labeled "Not ready". The header link Console goes to `/app`. Sign up, in the header and in the hero, goes to `/app/login#signup`, which opens the sign-up tab. How a deploy works is three short cards: Checkout, Build, and Start.
 
 Two parts are server-rendered, both by replacing markers in the HTML. There is no client fetch and no public API for either.
 
