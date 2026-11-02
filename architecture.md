@@ -342,6 +342,7 @@ tiers   pool      cpu    memory
 | `memory_mb` | Memory limit |
 | `max_processes`, `max_open_files` | Process and file descriptor limits |
 | `disk_read_mbps`, `disk_write_mbps` | Disk read and write throttles per cell, in MiB/s. Empty means no limit |
+| `net_up_mbps`, `net_down_mbps` | Network caps per cell, in Mbit/s: up is what the cell sends, down is what it receives. They cover the internet and the load balancer, not private networks. Empty means no limit. Not built yet; see Network below |
 | `public` | Whether every namespace can use it; non-public tiers must be granted per namespace |
 | `sort_order`, `enabled` | Display order; disabled tiers can't be chosen for new deploys |
 
@@ -366,6 +367,29 @@ jail:<jail>:writebps:throttle=<disk_write_mbps>m
 - **`readiops`** isn't offered: it didn't hold back reads on ZFS, cached or not.
 
 The rctl man page says the IOPS counters are approximations, and that write counters measure writes to the filesystem cache, not the device.
+
+**Network.** Not built yet. rctl has no network resources, so the caps are dummynet pipes that pf sends a cell's traffic through. They are hard caps: a cell never goes faster than its tier, even when the uplink is idle.
+
+- **What's capped:** everything on the cell's platform `epair`, which is traffic to and from the internet (through NAT) and to and from the load balancer. Up counts what the cell sends: uploads to the internet, and the responses it serves through the load balancer. Down counts what it receives: downloads, and requests coming in from the load balancer.
+- **What isn't capped:** private networks. That traffic crosses the network's bridge, which pf doesn't filter (group `angelnet`), so a service talking to its own database is never slowed. DNS to the cell resolver isn't capped either.
+- **Pipes:** two per cell, numbered from the cell's `epair` index, which is unique on the runner: `2n+1` for up and `2n+2` for down. The runner creates them in the same `exec.created` script as the rctl rules, so the caps hold before the entrypoint starts, and deletes them when the cell stops, where it flushes the anchor. A queue sized in bytes rather than dummynet's default 50 slots keeps fast links from dropping packets early:
+
+  ```
+  dnctl pipe <2n+1> config bw <net_up_mbps>Mbit/s queue 256KB
+  dnctl pipe <2n+2> config bw <net_down_mbps>Mbit/s queue 256KB
+  ```
+
+- **Rules:** the two rules in the cell's `angel/<jail>` anchor gain `dnpipe`. With state, the first pipe takes packets in the rule's direction and the second takes the replies, so the order differs between the two rules:
+
+  ```
+  pass in quick on <ep>a inet to any keep state dnpipe (<up>, <down>)                          # the cell's own connections
+  pass out quick on <ep>a inet proto tcp from <host> to <jail> port <port> dnpipe (<down>, <up>)  # the load balancer to the service
+  ```
+
+  A tier with neither field set gets no pipes and no `dnpipe`. With only one set, both pipes still exist and the other is configured with `bw 0`, which dummynet treats as unlimited, so the rules keep one shape.
+- **Host setup:** `dummynet_load="YES"` in `loader.conf`, next to `kern.racct.enable=1`. `pf.conf` doesn't change.
+- **Builds** get the same caps, as they get the same disk throttles: a build runs in its own jail on its own `epair`, with the service's tier (`build_resources`), so its outbound rule takes the same two pipes. That also slows dependency downloads on small tiers.
+- **To check on the dev VM before relying on it:** `iperf3` in both directions, to the internet and through the load balancer, holding at the cap through the `epair`; private network traffic unaffected; pipes gone after a cell stops.
 
 **Swap and overselling.** FreeBSD has no per-jail "never swap" switch (nothing like Linux's `memory.swap.max=0`). Whether cells' memory stays in RAM therefore depends on the pool: with `memory_overcommit` at `1.0` or below, nothing gives the kernel a reason to page jail memory out; above it, the operator oversells memory, and when enough cells are busy at once the host pages some of their memory out to swap (or, without swap, the kernel kills processes). Each cell's own cap holds either way:
 
@@ -413,6 +437,7 @@ every 5s, or immediately when nudged:
 |---|---|
 | Network | VNET jails: one routed `epair` (a /31) for the platform network (edge in, NAT out, no jail-to-jail), plus one on its network's IP-less bridge if the service is in a network. See [Networking](#networking). |
 | CPU, memory, processes, files, disk I/O | `rctl` rules derived from the service's tier (`kern.racct.enable=1` in loader.conf). Disk I/O is throttled, not capped; see [Tiers](#tiers) |
+| Network speed | Not built yet. dummynet pipes on the platform `epair`, hard caps from the tier; private networks aren't capped. See [Tiers](#tiers) |
 | Swap | Hosts may have swap. Cells stay out of it unless the pool oversells memory (see [Tiers](#tiers)) |
 | Disk space | Not part of the tier. Jail roots are read-only, so the only disk a service writes is its volumes, each sized on its own (`refquota`). Repository datasets have a platform limit. |
 | Hardening | `enforce_statfs=2`, `children.max=0`, no `allow.raw_sockets`, minimal devfs ruleset, `securelevel=2`, no core dumps |
@@ -581,6 +606,8 @@ pass  in quick on angel proto { udp tcp } to 100.96.0.53 port 53
 block in quick log on angel to <private>
 anchor "angel/*"                                      # per-jail: allow egress, allow the edge to the service port
 ```
+
+The per-jail rules are also where the tier's network caps will attach, as `dnpipe` on those two rules (see [Tiers](#tiers)); the main ruleset stays the same.
 
 **`pf.conf` is installed once per host and never changes.** Its only host-specific value is the outbound interface. The backend never touches pf; the runner loads each cell's rules into its own `angel/<jail>` anchor when the cell starts and flushes them when it stops, and those anchors survive a reload of `pf.conf`. Network bridges and their interfaces are in a separate group, `angelnet`, which the `angel` rules don't touch. The install steps and the file itself are in the runner repository (`README.md`, `etc/pf.conf`).
 
