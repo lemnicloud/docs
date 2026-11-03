@@ -668,7 +668,7 @@ each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
 | `angelcloud_volume_used_bytes` | gauge | `zfs used` |
 | `angelcloud_volume_quota_bytes` | gauge | `zfs refquota`, the volume's size |
 
-- **Labels:** cells carry `namespace_id`, `service_id`, `service`, `cell_id` and `slot`. Services carry the first three. Volumes carry `namespace_id` and `volume_id`. Build jails aren't reported.
+- **Labels:** cells carry `namespace_id`, `service_id`, `service`, `cell_id` and `slot`. Services carry the first three. Volumes carry `namespace_id`, `service_id` (the attached service, `(none)` when detached, from the watch feed's `volumes[].service_id`) and `volume_id`. Attaching or detaching changes the label, so the volume continues in a new series. Build jails aren't reported.
 - **No commands on a scrape for cells.** Jail usage is the `rctl_get_racct` system call (what `rctl -u` uses), one per cell. Network bytes are one read of the kernel's interface list (`NET_RT_IFLIST`, what `netstat -ib` uses). Disk IO is one `__sysctlbyname` call per counter. Volume space is one `zfs get` per scrape.
 - **Network bytes** are read on the host side of each epair and swapped to the cell's point of view.
 - **Scrapes never wait for a reconcile.** Each reconcile saves the cells and volumes it ended with, and a scrape reports on those. A cell whose jail died since then reads as zero until the next pass restarts it.
