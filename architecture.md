@@ -660,18 +660,28 @@ each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
 |---|---|---|
 | `angelcloud_cell_cpu_percent` | gauge | rctl `pcpu`, percent of one core, the unit of the tier's CPU |
 | `angelcloud_cell_memory_bytes` | gauge | rctl `memoryuse`, the counter the tier's memory cap uses |
-| `angelcloud_cell_disk_read_bytes_per_second` | gauge | rctl `readbps` |
-| `angelcloud_cell_disk_write_bytes_per_second` | gauge | rctl `writebps` |
+| `angelcloud_cell_disk_read_bytes_total` | counter | ZFS kstat `nread`, one series per dataset the cell has to itself: its jail root (`dataset="root"`) and each of its volumes (`dataset="volume"`, `volume_id`) |
+| `angelcloud_cell_disk_write_bytes_total` | counter | ZFS kstat `nwritten`, same datasets. In practice only volumes grow: the root is read-only |
+| `angelcloud_service_repo_read_bytes_total` | counter | ZFS kstat `nread` of the service's checkout, shared by its cells |
 | `angelcloud_cell_network_receive_bytes_total` | counter | the cell's epair, with `iface` set to `platform` or `private` |
 | `angelcloud_cell_network_transmit_bytes_total` | counter | same |
 | `angelcloud_volume_used_bytes` | gauge | `zfs used` |
 | `angelcloud_volume_quota_bytes` | gauge | `zfs refquota`, the volume's size |
 
-- **Labels:** cells carry `namespace_id`, `service_id`, `service`, `cell_id` and `slot`. Volumes carry `namespace_id` and `volume_id`. Build jails aren't reported.
-- **No commands for cells.** Jail usage comes from the `rctl_get_racct` system call (what `rctl -u` uses), one call per cell. Network bytes come from one read of the kernel's interface list (`NET_RT_IFLIST`, what `netstat -ib` uses). Volume space is one `zfs get` per scrape.
-- **Disk IO is a rate.** rctl keeps the current bytes per second, not a running total, so disk IO is a gauge. Network bytes are counters, read on the host side of each epair and swapped to the cell's point of view.
+- **Labels:** cells carry `namespace_id`, `service_id`, `service`, `cell_id` and `slot`. Services carry the first three. Volumes carry `namespace_id` and `volume_id`. Build jails aren't reported.
+- **No commands on a scrape for cells.** Jail usage is the `rctl_get_racct` system call (what `rctl -u` uses), one per cell. Network bytes are one read of the kernel's interface list (`NET_RT_IFLIST`, what `netstat -ib` uses). Disk IO is one `__sysctlbyname` call per counter. Volume space is one `zfs get` per scrape.
+- **Network bytes** are read on the host side of each epair and swapped to the cell's point of view.
 - **Scrapes never wait for a reconcile.** Each reconcile saves the cells and volumes it ended with, and a scrape reports on those. A cell whose jail died since then reads as zero until the next pass restarts it.
 - **Not yet:** checkout durations, and the endpoint vmagent would use to discover services' own `/metrics`.
+
+**Disk IO comes from ZFS, not rctl.** rctl adds each I/O's bytes to `readbps` and `writebps` and once a second sets them back to zero (or, for a cell over its tier's throttle, takes one second's limit off). A scrape would only see a partial second, and the bytes can't be totaled. OpenZFS keeps running totals for every dataset instead, as sysctls under `kstat.zfs.<pool>.dataset.objset-0x<objsetid>` (`nread`, `nwritten`).
+
+- **What they count.** Bytes read and written through the filesystem, ARC hits included. That is what the service asked for, not what reached the disk. A write counts when the service makes it, before ZFS flushes it.
+- **Who it belongs to.** Counters are per dataset, not per process. A cell's jail root and volumes are its own. Its `/srv` checkout is shared by every cell of the service, so those reads are a service series. Cell logs go to the host's log directory, not a per-cell dataset, and aren't counted.
+- **One series per dataset, never a sum.** The root's counter starts over at every jail start, the volumes' don't. Added together in one series, a root reset would look to `rate()` like the volumes' whole history arriving at once. Kept apart, a cell's IO is `sum by (cell_id) (rate(...))`. A volume's series moves to a new `cell_id` when a new cell mounts it, so per-volume IO is `sum by (volume_id) (rate(...))`.
+- **Finding a dataset's kstats.** The name needs the dataset's `objsetid`, which never changes for a dataset. The reconcile looks it up with `zfs get -Hp objsetid` the first time it sees the dataset and keeps it in memory (after a restart, once more per dataset). Listing the whole `kstat.zfs` tree is avoided: on the edge host it took minutes. The pool is the first component of `zfs_prefix`.
+- **Resets.** Each start of a cell's jail is a new root dataset, so the cell's `dataset="root"` series starts over from zero. `rate()` and `increase()` treat the drop as a reset.
+- **Checked on the edge host** (FreeBSD 15.1): the kstats exist for jail roots, volumes and checkouts, and grow with use.
 
 - vmagent discovers jails through `http_sd_configs` pointed at the local runner, so deploys never rewrite scrape config.
 - Tenant isolation: the backend proxies queries and adds `extra_label=namespace_id=<id>` (or `service_id`) to every request.
