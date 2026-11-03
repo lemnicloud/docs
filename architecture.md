@@ -680,7 +680,7 @@ each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
 - **Checked on the edge host** (FreeBSD 15.1): the kstats exist for jail roots, volumes and checkouts, and grow with use.
 
 - vmagent discovers jails through `http_sd_configs` pointed at the local runner, so deploys never rewrite scrape config.
-- Tenant isolation: users see metrics in Grafana, embedded in the service page's Monitoring tab. Each namespace has its own Grafana org whose datasource adds `extra_label=namespace_id=<id>` to every query. See [monitoring.md](monitoring.md).
+- Tenant isolation: users see metrics in Grafana, embedded in the service page's Monitoring tab. Each namespace has its own Grafana org. Its VictoriaMetrics datasource adds `extra_label=namespace_id=<id>` to every query, and its VictoriaLogs datasource sends `AccountID` for that namespace's tenant. See [monitoring.md](monitoring.md).
 - Later: vmalert, with user-defined alert rules stored in PocketBase.
 
 ## Deploy flow

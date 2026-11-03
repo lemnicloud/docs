@@ -14,6 +14,7 @@ The service page's Monitoring tab shows a Grafana dashboard in an iframe. Grafan
 Each namespace gets its own Grafana org, named `angelcloud-ns-<namespace id>`. The org holds:
 
 - **A datasource** named `VictoriaMetrics` (type `prometheus`, URL `monitoring.datasource_url`) with the custom query parameter `extra_label=namespace_id=<namespace id>`. VictoriaMetrics adds that label filter to every query, so the org only sees its namespace's series. The backend finds it by name on every visit and updates it, or creates it if it's missing. Its uid isn't stored: the dashboard's `datasource` variable falls back to the org's only Prometheus datasource.
+- **A datasource** named `VictoriaLogs` (type `victoriametrics-logs-datasource`, URL `logs.victorialogs_url`) with `multitenancyHeaders` `AccountID` set to the namespace's `logs_account_id` and `ProjectID` `0`. Both values are strings. The plugin adds those headers to every query, so the org only sees its tenant. It is not the default datasource. It is skipped when logging isn't configured, or when the namespace has no account yet. Tenant 0 is never attached. Grafana needs the VictoriaLogs plugin installed.
 - **A copy of the reference dashboard**, under the same uid.
 - **One user**, `angelcloud-ns-<namespace id>`, a Viewer with this org as its default. Its password is random and thrown away. The login comes from the namespace id, so it isn't stored.
 
@@ -26,7 +27,7 @@ The org's id is kept in the namespace's `grafana_org_id`. Isolation comes from t
    1. checks the token, and that the user reads the service's namespace. Otherwise 403.
    2. sets up Grafana with the admin's Basic auth. Every step is get-or-create, so a failed run is finished by the next one:
       - **Org.** A stored `grafana_org_id` counts only if that org still exists with the namespace's name. Otherwise the org is created (or found by name).
-      - **Datasource.** With a stored uid, the backend updates it to match the config. When it's gone, or no uid is stored, it creates one (or finds it by name and updates it).
+      - **Datasources.** The backend finds `VictoriaMetrics` and `VictoriaLogs` by name and updates each to match the config, or creates the one that's missing.
       - **Dashboard.** The backend reads the reference dashboard from org 1 and the copy from the tenant org, drops `id` and `version` from both, and compares the rest. It posts the reference with `overwrite: true` only when the copy is missing or different, so the copy's history grows only when the reference changes.
       - **User.** Created when missing, made a Viewer of the org (or set back to Viewer), and switched to the org.
       Setup runs one at a time, so two first visits don't both create an org.
@@ -118,5 +119,5 @@ enabled = true
 ## Things to check
 
 - **Cookies in the frame.** `angelcloud_grafana_session` (and Grafana's own session cookie) are set inside an iframe. That works when the console and the monitoring host share a site (both under `lemniskett.moe`). Across sites it needs `SameSite=None`, and Safari blocks it anyway.
-- **What a Viewer can reach.** A Viewer may query its org's datasource, which includes Grafana's datasource proxy and resource endpoints. Confirm `extra_label` holds on those too, and protect VictoriaMetrics' admin endpoints (`-deleteAuthKey`, or vmauth in front).
+- **What a Viewer can reach.** A Viewer may query its org's datasources, which includes Grafana's datasource proxy and resource endpoints. Confirm `extra_label` holds on the metrics ones, and protect VictoriaMetrics' admin endpoints (`-deleteAuthKey`, or vmauth in front). The logs datasource adds `AccountID` itself. A viewer cannot point it at another tenant.
 - **The reference dashboard** must pick its datasource only through the `datasource` variable, in panels and in query variables such as `service_id`. A main-org datasource uid written in anywhere else breaks in every tenant org with "Datasource <uid> was not found". Keep each tenant org at exactly one Prometheus datasource, or the variable's fallback may pick the wrong one.
