@@ -13,7 +13,7 @@ The service page's Monitoring tab shows a Grafana dashboard in an iframe. Grafan
 
 Each namespace gets its own Grafana org, named `angelcloud-ns-<namespace id>`. The org holds:
 
-- **A datasource** named `VictoriaMetrics` (type `prometheus`, URL `monitoring.datasource_url`) with the custom query parameter `extra_label=namespace_id=<namespace id>`. VictoriaMetrics adds that label filter to every query, so the org only sees its namespace's series. Grafana makes the datasource's uid. The backend keeps it in the namespace's `grafana_datasource_uid`.
+- **A datasource** named `VictoriaMetrics` (type `prometheus`, URL `monitoring.datasource_url`) with the custom query parameter `extra_label=namespace_id=<namespace id>`. VictoriaMetrics adds that label filter to every query, so the org only sees its namespace's series. The backend finds it by name on every visit and updates it, or creates it if it's missing. Its uid isn't stored: the dashboard's `datasource` variable falls back to the org's only Prometheus datasource.
 - **A copy of the reference dashboard**, under the same uid.
 - **One user**, `angelcloud-ns-<namespace id>`, a Viewer with this org as its default. Its password is random and thrown away. The login comes from the namespace id, so it isn't stored.
 
@@ -31,7 +31,7 @@ The org's id is kept in the namespace's `grafana_org_id`. Isolation comes from t
       - **User.** Created when missing, made a Viewer of the org (or set back to Viewer), and switched to the org.
       Setup runs one at a time, so two first visits don't both create an org.
    3. stores a session: a random 32-byte token, kept as its sha256, for the user and namespace, for 12 hours. Expired sessions are deleted then.
-   4. answers 303 to `/d/<dashboard uid>/angelcloud-service?orgId=<org>&var-datasource=<datasource uid>&var-service_id=<service id>&from=now-6h&to=now&timezone=browser&kiosk&_dash.hideVariables&_dash.hideLinks&refresh=1m&theme=<theme>`, with `Set-Cookie: angelcloud_grafana_session=<token>; HttpOnly; Secure; Path=/`.
+   4. answers 303 to `/d/<dashboard uid>/angelcloud-service?orgId=<org>&var-service_id=<service id>&from=now-6h&to=now&timezone=browser&kiosk&_dash.hideVariables&_dash.hideLinks&refresh=1m&theme=<theme>`, with `Set-Cookie: angelcloud_grafana_session=<token>; HttpOnly; Secure; Path=/`.
 3. Every following request from the frame carries the cookie. Caddy asks the backend's `GET /api/monitoring/verify` first. It finds the session by the token's hash, checks it hasn't expired, and checks the user still reads the namespace. That's two lookups by index. It answers 200 with `Remote-User: angelcloud-ns-<namespace id>`, or 401 with the cookie cleared, so the next request goes to the normal OIDC login.
 4. Deleting a namespace deletes its sessions (relation cascade). The backend then deletes its Grafana org and user. A failure there is logged and doesn't block the delete.
 
@@ -119,4 +119,4 @@ enabled = true
 
 - **Cookies in the frame.** `angelcloud_grafana_session` (and Grafana's own session cookie) are set inside an iframe. That works when the console and the monitoring host share a site (both under `lemniskett.moe`). Across sites it needs `SameSite=None`, and Safari blocks it anyway.
 - **What a Viewer can reach.** A Viewer may query its org's datasource, which includes Grafana's datasource proxy and resource endpoints. Confirm `extra_label` holds on those too, and protect VictoriaMetrics' admin endpoints (`-deleteAuthKey`, or vmauth in front).
-- **The reference dashboard** must pick its datasource only through the `datasource` variable. A panel with the main org's datasource uid written in breaks in every tenant org.
+- **The reference dashboard** must pick its datasource only through the `datasource` variable, in panels and in query variables such as `service_id`. A main-org datasource uid written in anywhere else breaks in every tenant org with "Datasource <uid> was not found". Keep each tenant org at exactly one Prometheus datasource, or the variable's fallback may pick the wrong one.

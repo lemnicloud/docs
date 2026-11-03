@@ -216,7 +216,6 @@ See [namespaces.md](namespaces.md) for the model.
 | `limit_networks` | number | The same, for how many private networks the namespace may have. The platform default is `namespaces.limit_networks` |
 | `readers`, `writers`, `admins` | → users (many) | Maintained by a hook from `namespace_members`; used by access rules |
 | `grafana_org_id` | number, hidden | The namespace's Grafana org. Set by the backend on the first Monitoring visit. See [monitoring.md](monitoring.md#tenancy) |
-| `grafana_datasource_uid` | text, hidden | That org's VictoriaMetrics datasource |
 | `egress_ip` | text | Later: optional static outbound IP |
 
 ### `namespace_members` · v0
