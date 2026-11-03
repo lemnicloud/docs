@@ -106,7 +106,7 @@ Why denormalize: checking membership and role through two separate `@collection.
 - **Limits:** total CPU and memory of running services and total volume size, as above. Later: allowed tiers (all public tiers by default, plus non-public tiers granted to the namespace) and custom domains. See [architecture.md](architecture.md#runner-pools-and-tiers).
 - **Networking:** pf denies all traffic between jails on the platform network, including jails in the same namespace. A namespace can create its own networks (overlapping other namespaces' ranges is fine), and only services in the same network can talk. See [networks.md](networks.md).
 - **Egress IP:** a namespace can optionally get a static outbound public IP.
-- **Logs:** `namespace_id` is a tag field in every Quickwit index, and the backend's log proxy filters by it.
+- **Logs:** the runner writes `namespace_id` and `service_id` from trusted placement metadata. The backend checks namespace reader access and forces a VictoriaLogs `extra_stream_filters` service filter on history and tail requests.
 - **Metrics:** every series carries `namespace_id`; the backend's metrics proxy forces it with `extra_label`.
 - **Billing:** usage is attributed to namespaces, never to users.
 - **Moving resources:** a service moves by changing its `namespace`. Its cells, environment variables and domains follow. Requires `admin` in both namespaces.

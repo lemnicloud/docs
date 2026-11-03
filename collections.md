@@ -93,8 +93,9 @@ The keys the backend reads, all with scope `global`. Values are JSON: a string, 
 | `namespaces.limit_networks` | whole number | Default number of private networks a namespace may have | No limit |
 | `monitoring.grafana_url`, `monitoring.grafana_user`, `monitoring.grafana_password`, `monitoring.datasource_url`, `monitoring.dashboard_uid` | strings | Grafana's admin API and what each namespace's org gets. See [monitoring.md](monitoring.md#configuration) | No monitoring |
 | `monitoring.public_url` | string, for example `"https://angelmonitor.lemniskett.moe"` | The monitoring host. Shows the console's Monitoring tab | No tab |
+| `logs.victorialogs_url` | HTTP(S) base URL, for example `"http://127.0.0.1:9428"` | Runner ingestion and backend history/live queries. Query strings, fragments, credentials and runner scopes are rejected | No service log storage or Logs tab |
 
-The `namespaces.*` values are checked on save. Runners receive every `global` and `runner:<id>` value in their watch snapshot but don't use any yet. The exception is `monitoring.*`: runners never get those, and changing one doesn't bump the revision.
+The `namespaces.*` values and the VictoriaLogs URL are checked on save. Runners receive every `global` and `runner:<id>` value in their watch snapshot; the logging URL is the first live global setting consumed by the runner. The exception is `monitoring.*`: runners never get those, and changing one doesn't bump the revision.
 
 ### `runner_pools` · v0
 
@@ -405,4 +406,4 @@ A network can't be deleted while a service is in it. Services join one through `
 
 Every user write above also needs a verified account: a hook refuses an unverified user's create, update or delete on `namespaces`, `namespace_members`, `services`, `networks` and `volumes` with 403, and so do `POST /api/services/{id}/deploy` and `PUT /api/services/{id}/env`. Reads are unaffected, and the backend still creates an unverified user's personal namespace at sign-up.
 
-Logs and metrics are not stored in PocketBase; they go to Quickwit and VictoriaMetrics.
+Logs and metrics are not stored in PocketBase; they go to VictoriaLogs and VictoriaMetrics.

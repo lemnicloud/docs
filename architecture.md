@@ -13,7 +13,7 @@ Related docs:
 2. **Level-triggered reconciliation.** Every agent repeatedly fetches the full desired state and converges toward it. Realtime events only make the next reconcile happen sooner.
 3. **Dynamic platform configuration.** The platform's own configuration lives in the backend and is watched, validated and applied live; its components get only a small bootstrap file. Services, like on any major PaaS, are configured with environment variables (see [Services: environment variables](#services-environment-variables)).
 4. **Nothing belongs to a user.** Every resource belongs to a namespace. Users get access through namespace membership. See [namespaces.md](namespaces.md).
-5. **Admins install, the backend coordinates.** The backend never installs or provisions anything. Admins install every component (backend, runners, Caddy, Quickwit, VictoriaMetrics) and register it with the backend: runners join with a pool token, and edges and other services are registered with the URL the backend should talk to.
+5. **Admins install, the backend coordinates.** The backend never installs or provisions anything. Admins install every component (backend, runners, Caddy, VictoriaLogs, VictoriaMetrics) and register it with the backend: runners join with a pool token, and edges and other services are registered with the URL the backend should talk to.
 
 ## Vocabulary
 
@@ -56,7 +56,7 @@ tier               a named cell size (CPU, memory, limits) tied to one runner po
                  │  │ jails     │  │ jails     │   │ jails     │
                  │  └───────────┘  └───────────┘   └───────────┘
                  │
-     observability: Vector → Quickwit (logs), vmagent → VictoriaMetrics (metrics)
+     observability: runners → VictoriaLogs (logs), vmagent → VictoriaMetrics (metrics)
 ```
 
 ## Repositories
@@ -184,7 +184,7 @@ Inside the runner, a built runtime version is a read-only ZFS dataset called a *
 | `application`, `entrypoint`, `default_port`, `private` | PostgreSQL: yes, `/usr/local/bin/angel-postgres`, `5432`, yes | Marks a ready-to-use application (see [Applications](#applications)). Not part of the definition hash |
 | `required_mount_path` | `data` | An application's volume path under `/srv`. When set, service creation fills it in and the path can't be changed. Empty means the user chooses. Only an application can set it. Not part of the definition hash |
 
-Every runtime gets the same platform invariants, which are not configurable per runtime: the `svc` user (uid 1000, home `/home/svc`), the repository at `/srv`, the `/var/run` and `/var/log/angel` mount points, `/etc/resolv.conf` pointing at `100.96.0.53`, and baked-in ldconfig hints.
+Every runtime gets the same platform invariants, which are not configurable per runtime: the `svc` user (uid 1000, home `/home/svc`), the repository at `/srv`, the `/var/run` mount point with its syslog socket, `/etc/resolv.conf` pointing at `100.96.0.53`, and baked-in ldconfig hints.
 
 A hook validates records before they are saved (package name syntax, env names, known pools) and computes a `definition_hash` over the fields that affect the template.
 
@@ -450,7 +450,7 @@ every 5s, or immediately when nudged:
 | Disk space | Not part of the tier. Jail roots are read-only, so the only disk a service writes is its volumes, each sized on its own (`refquota`). Repository datasets have a platform limit. |
 | Hardening | `enforce_statfs=2`, `children.max=0`, no `allow.raw_sockets`, minimal devfs ruleset, `securelevel=2`, no core dumps |
 
-- **Lifecycle:** the jail starts `daemon(8)`, which runs the entrypoint as `svc` with `sh -c '<entrypoint>'` in `/srv/<root_dir>`, restarts it if it crashes, and writes stdout and stderr to a log file the runner tails from the host side. On the dev VM a new jail answered HTTP in under a second, and stop plus destroy took about a second.
+- **Lifecycle:** the jail starts `daemon(8)`, which runs the entrypoint as `svc` with `sh -c '<entrypoint>'` in `/srv/<root_dir>`, restarts it if it crashes, and sends combined stdout and stderr to `/var/run/log`. The runner owns that Unix datagram socket on the host. On the dev VM a new jail answered HTTP in under a second, and stop plus destroy took about a second.
 - **Readiness:** a TCP check on `port`, or an HTTP check on the health path for `web` services.
 - **Jails share the host kernel.** For untrusted tenants, add a bhyve driver later behind the same create/start/stop/destroy interface.
 
@@ -468,7 +468,7 @@ c<cell>g<n> {                                       # jail name: cell ID plus st
   persist;
   vnet; vnet.interface = "aj12b";
   mount.devfs; devfs_ruleset = 10;
-  mount.fstab = "/var/db/angel/jails/<cell>.fstab";       # nullfs: /srv (ro); /var/log/angel, /var/run (rw, root-only)
+  mount.fstab = "/var/db/angel/jails/<cell>.fstab";       # nullfs: /srv (ro); /var/run (rw, root-owned)
   enforce_statfs = 2; children.max = 0; securelevel = 2;
   allow.raw_sockets = 0; allow.mount = 0; allow.chflags = 0; allow.mlock = 0; ...
   exec.clean;
@@ -477,7 +477,6 @@ c<cell>g<n> {                                       # jail name: cell ID plus st
   exec.stop       = "/bin/sh /var/run/stop.sh";       # SIGTERM to daemon(8), which forwards it
   stop.timeout    = 30;
   exec.poststop   = "/sbin/ifconfig aj12a destroy";   # host side
-  exec.consolelog = "/var/log/angel/<service>/console.log";
 }
 ```
 
@@ -489,8 +488,7 @@ Everything else is a small set of commands: `zfs clone/snapshot/destroy/set`, `i
 |---|---|---|---|
 | `/srv` | `repos/<service>` | ro | The service's repository, shared by its cells |
 | `/srv/<path>` | the volume's dataset | rw, owned by `svc` | Service data |
-| `/var/log/angel` | `/var/log/angel/<cell>` | rw, root-only | `daemon(8)` output |
-| `/var/run` | `/var/run/angel/<cell>` (tmpfs) | rw, searchable by the service user; files root-only | Start/stop scripts, the env file, linker hints, `daemon(8)` pid files |
+| `/var/run` | `/var/run/angel/<cell>` (tmpfs) | rw, searchable by the service user; regular files root-only | Start/stop scripts, the env file, linker hints, `daemon(8)` pid files, and the mode `0666` `/var/run/log` socket |
 
 **Open:** scratch space for the service itself (`/tmp`). tmpfs inside the jail isn't charged to the jail's memory by rctl, so it would need a fixed `size=` limit counted at placement; the alternative is a small per-jail dataset with a platform-set quota.
 
@@ -552,8 +550,8 @@ zroot/angelcloud                                   compression=zstd, atime=off, 
 
 ### Platform components
 
-- Each daemon gets a local config file: the runner reads `runner.json` (backend URL, its name and first-time join token, and local paths such as the ZFS prefix and where it writes jail and log files; see the runner's README). It holds nothing the backend decides.
-- What a runner should do comes from the backend through `/internal/watch`: a full snapshot of its desired state whenever the config revision moves. `platform_config` holds platform-wide settings the backend reads; a record can carry a JSON Schema its value is checked against on save. The snapshot also carries the `global` and `runner:<id>` values, but the runner doesn't use any of them yet. See [collections.md](collections.md#platform_config--v0) for the keys.
+- Each daemon gets a local config file: the runner reads `runner.json` (backend URL, its name and first-time join token, and local paths such as the ZFS prefix and generated jail configuration; see the runner's README). It holds nothing the backend decides. `cell_log_dir` remains temporarily as an upgrade cleanup input and is not used for new logs.
+- What a runner should do comes from the backend through `/internal/watch`: a full snapshot of its desired state whenever the config revision moves. `platform_config` holds platform-wide settings; a record can carry a JSON Schema its value is checked against on save. The snapshot carries `global` and `runner:<id>` values. The runner consumes the global `logs.victorialogs_url`; runner-scoped values for that key are rejected. See [collections.md](collections.md#platform_config--v0) for the keys.
 - **Not yet: encryption at rest.** PocketBase's settings encryption (`--encryptionEnv`) isn't enabled, and secret environment variable values are stored in the clear in the database; the API never returns them. Both are planned: PocketBase's key from a 0400 file through rc.d, and a separate master key for secrets.
 
 ### Services: environment variables
@@ -627,31 +625,25 @@ A namespace can create private **networks** for its services: one name and one R
 
 ## Observability
 
-### Logs: Quickwit
+### Logs: VictoriaLogs
 
 ```
-jail stdout/stderr → runner (adds namespace/service/release labels)
-  → local NDJSON spool → Vector → Quickwit (_bulk or native ingest API)
+jail stdout/stderr → daemon(8) syslog → per-cell Unix datagram socket
+  → runner (adds trusted namespace/service/release/cell labels) → VictoriaLogs
 ```
 
-| Index | Contents |
-|---|---|
-| `service-logs` | `timestamp` (fast), `namespace_id`, `service_id`, `release`, `runner`, `stream` (`stdout` / `stderr`), `level`, `message` |
-| `edge-access` | Caddy JSON access logs |
-| `platform` | backend and runner logs, Caddy logs |
-
-- `namespace_id` and `service_id` are tag fields. Retention is set per index. `commit_timeout_secs` around 5–10 for near-real-time search.
-- Users never query Quickwit directly. `GET /api/services/{id}/logs?q=` checks access, then adds `service_id:<id>` to the query as an AST node (never string concatenation) and forwards it.
-- **Live tail bypasses Quickwit:** console SSE → backend → the runner's tail stream over WireGuard. Quickwit is for history.
-- Storage starts as `file://` on a ZFS dataset with the file-backed metastore. Later: S3-compatible storage (MinIO or Garage) and a Postgres metastore.
-- **Risk:** Quickwit publishes no FreeBSD binaries. Try a source build early; fall back to a small Linux VM joined to the WireGuard network.
+- The runner binds `<privateDir>/log` before the jail starts. It parses RFC 5424 with an RFC 3164 fallback, uses receipt time, replaces identity fields with the watch snapshot, truncates messages above 16 KiB, and sends NDJSON batches. `stdout` and `stderr` are intentionally combined in v1.
+- Delivery is best effort and fileless. A runner keeps at most 10,000 entries or 16 MiB in memory, preserves one failed batch for retry, and drops the oldest queued entries under pressure. A missing configuration drains and discards socket traffic. There is no disk spool and workloads never wait for VictoriaLogs.
+- `logs.victorialogs_url` is one global `platform_config` HTTP(S) base URL. The backend never exposes it to users. Retention, storage, backups, and VictoriaLogs authentication are operator-managed.
+- `GET /api/services/{id}/logs` and `/logs/tail` check namespace reader access. Every VictoriaLogs request includes `extra_stream_filters={"service_id":"<id>"}`. Search is plain text escaped into a case-insensitive `_msg` regexp; users cannot submit LogsQL.
+- The console's live mode uses authenticated streaming fetch through the backend. The backend proxies VictoriaLogs tail records as SSE with a ten-second overlap; the browser deduplicates by `log_id`.
 
 ### Metrics: VictoriaMetrics
 
 ```
 each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
   scrapes: node_exporter, runner /metrics (cells and volumes), caddy /metrics (per_host),
-           quickwit, backend, service /metrics (optional, declared per service)
+           backend, service /metrics (optional, declared per service)
 ```
 
 **The runner's exporter.** With `metrics_listen` set in `runner.json` (off by default, for example `127.0.0.1:9101`), the runner serves Prometheus text at `GET /metrics`:
@@ -667,6 +659,8 @@ each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
 | `angelcloud_cell_network_transmit_bytes_total` | counter | same |
 | `angelcloud_volume_used_bytes` | gauge | `zfs used` |
 | `angelcloud_volume_quota_bytes` | gauge | `zfs refquota`, the volume's size |
+| `angelcloud_log_queue_entries`, `angelcloud_log_queue_bytes` | gauge | in-memory VictoriaLogs delivery queue |
+| `angelcloud_log_entries_dropped_total`, `angelcloud_log_entries_truncated_total`, `angelcloud_log_delivery_errors_total` | counter | best-effort log delivery health |
 
 - **Labels:** cells carry `namespace_id`, `service_id`, `service`, `cell_id` and `slot`. Services carry the first three. Volumes carry `namespace_id`, `service_id` (the attached service, `(none)` when detached, from the watch feed's `volumes[].service_id`) and `volume_id`. Attaching or detaching changes the label, so the volume continues in a new series. Build jails aren't reported.
 - **No commands on a scrape for cells.** Jail usage is the `rctl_get_racct` system call (what `rctl -u` uses), one per cell. Network bytes are one read of the kernel's interface list (`NET_RT_IFLIST`, what `netstat -ib` uses). Disk IO is one `__sysctlbyname` call per counter. Volume space is one `zfs get` per scrape.
@@ -677,7 +671,7 @@ each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
 **Disk IO comes from ZFS, not rctl.** rctl adds each I/O's bytes to `readbps` and `writebps` and once a second sets them back to zero (or, for a cell over its tier's throttle, takes one second's limit off). A scrape would only see a partial second, and the bytes can't be totaled. OpenZFS keeps running totals for every dataset instead, as sysctls under `kstat.zfs.<pool>.dataset.objset-0x<objsetid>` (`nread`, `nwritten`).
 
 - **What they count.** Bytes read and written through the filesystem, ARC hits included. That is what the service asked for, not what reached the disk. A write counts when the service makes it, before ZFS flushes it.
-- **Who it belongs to.** Counters are per dataset, not per process. A cell's jail root and volumes are its own. Its `/srv` checkout is shared by every cell of the service, so those reads are a service series. Cell logs go to the host's log directory, not a per-cell dataset, and aren't counted.
+- **Who it belongs to.** Counters are per dataset, not per process. A cell's jail root and volumes are its own. Its `/srv` checkout is shared by every cell of the service, so those reads are a service series. Cell logs go through a tmpfs socket and aren't counted as dataset writes.
 - **One series per dataset, never a sum.** The root's counter starts over at every jail start, the volumes' don't. Added together in one series, a root reset would look to `rate()` like the volumes' whole history arriving at once. Kept apart, a cell's IO is `sum by (cell_id) (rate(...))`. A volume's series moves to a new `cell_id` when a new cell mounts it, so per-volume IO is `sum by (volume_id) (rate(...))`.
 - **Finding a dataset's kstats.** The name needs the dataset's `objsetid`, which never changes for a dataset. The reconcile looks it up with `zfs get -Hp objsetid` the first time it sees the dataset and keeps it in memory (after a restart, once more per dataset). Listing the whole `kstat.zfs` tree is avoided: on the edge host it took minutes. The pool is the first component of `zfs_prefix`.
 - **Resets.** Each start of a cell's jail is a new root dataset, so the cell's `dataset="root"` series starts over from zero. `rate()` and `increase()` treat the drop as a reset.
@@ -705,8 +699,8 @@ Status as of November 2026, in the order planned:
 
 1. **Done.** One host: backend, a runner pool with the tiers the operator defines for it, the `runtimes` collection and runtime builds (from a minimal `none` runtime up), git checkouts, build scripts, file-based config injection, the watch endpoint, a release becoming a running jail. Runs on the dev VM (arm64) and on an amd64 host.
 2. **Done.** load-balancer: admin-installed Caddy registered by URL, the backend's edge reconciler, certificates (DNS-challenge wildcard, certificate files, or on demand), `tls/ask`.
-3. **Done except live logs and member management.** frontend: sign in and sign up, namespaces (create, limits, delete, a read-only member list), services (deploy, cells and scaling, environment variables, volumes, networks), tier groups. Adding, changing and removing members happens in PocketBase at `/_/` for now. Live logs wait for item 4.
-4. **Not started.** Observability: Quickwit search and VictoriaMetrics charts.
+3. **Done except member management.** frontend: sign in and sign up, namespaces (create, limits, delete, a read-only member list), services (deploy, cells and scaling, environment variables, volumes, networks and logs), tier groups. Adding, changing and removing members happens in PocketBase at `/_/` for now.
+4. **In progress.** Observability: VictoriaLogs history and live tail are implemented; VictoriaMetrics charts remain.
 5. **Not started.** Deploy keys for private repositories (a token in the `https://` URL works today), git push webhooks, CLI.
 6. **Not started**, beyond runner heartbeats. Multiple hosts and pools: WireGuard between hosts, a scheduler across runners, `zfs send` of releases, rescheduling.
 7. **Single host done.** Networks; VXLAN over WireGuard across hosts is next (see [networks.md](networks.md)).
@@ -716,7 +710,7 @@ These pieces are planned and kept here:
 
 - **A domain you own.** A web service is reached on the platform's domain. Attaching your own domain is custom domains (item 8).
 - **Git push and a command line.** Deploys happen from the console. A push webhook and a command line are item 5.
-- **Logs and charts.** Searching logs, a live tail, and usage charts are item 4.
+- **Charts.** Usage charts are item 4.
 - **More than one machine.** A service runs on one machine, and so does any disk attached to it (item 6).
 - **Wake on the first request.** A stopped service stays stopped until you start it. Waking it when traffic arrives is scale-to-zero (item 8).
 - **Scheduled jobs.** A service that starts on a schedule, then exits when the job is done, is not built. The `cron` type can be stored. The runner does not start it (item 8).
