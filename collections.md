@@ -91,8 +91,10 @@ The keys the backend reads, all with scope `global`. Values are JSON: a string, 
 | `namespaces.limit_memory_mb` | whole number of MB | Default memory limit | No limit |
 | `namespaces.limit_storage_mb` | whole number of MB | Default total volume size | No limit |
 | `namespaces.limit_networks` | whole number | Default number of private networks a namespace may have | No limit |
+| `monitoring.grafana_url`, `monitoring.grafana_user`, `monitoring.grafana_password`, `monitoring.datasource_url`, `monitoring.dashboard_uid` | strings | Grafana's admin API and what each namespace's org gets. See [monitoring.md](monitoring.md#configuration) | No monitoring |
+| `monitoring.public_url` | string, for example `"https://angelmonitor.lemniskett.moe"` | The monitoring host. Shows the console's Monitoring tab | No tab |
 
-The `namespaces.*` values are checked on save. Runners receive every `global` and `runner:<id>` value in their watch snapshot but don't use any yet.
+The `namespaces.*` values are checked on save. Runners receive every `global` and `runner:<id>` value in their watch snapshot but don't use any yet. The exception is `monitoring.*`: runners never get those, and changing one doesn't bump the revision.
 
 ### `runner_pools` · v0
 
@@ -212,6 +214,8 @@ See [namespaces.md](namespaces.md) for the model.
 | `limit_storage_mb` | number | The same, for total volume size in MB |
 | `limit_networks` | number | The same, for how many private networks the namespace may have. The platform default is `namespaces.limit_networks` |
 | `readers`, `writers`, `admins` | → users (many) | Maintained by a hook from `namespace_members`; used by access rules |
+| `grafana_org_id` | number, hidden | The namespace's Grafana org. Set by the backend on the first Monitoring visit. See [monitoring.md](monitoring.md#tenancy) |
+| `grafana_datasource_uid` | text, hidden | That org's VictoriaMetrics datasource |
 | `egress_ip` | text | Later: optional static outbound IP |
 
 ### `namespace_members` · v0
@@ -223,6 +227,17 @@ See [namespaces.md](namespaces.md) for the model.
 | `role` | select | `owner`, `admin`, `developer`, `viewer` |
 
 Unique on (`namespace`, `user`). Personal namespaces accept only their own user as owner. A shared namespace must keep at least one owner.
+
+### `monitoring_sessions`
+
+Superusers only. One per Monitoring visit. See [monitoring.md](monitoring.md#flow).
+
+| Field | Type | Notes |
+|---|---|---|
+| `token_hash` | text, unique | sha256 (hex) of the `angelcloud_grafana_session` cookie |
+| `user` | → users, cascade | |
+| `namespace` | → namespaces, cascade | |
+| `expires` | date | 12 hours after the visit. Expired sessions are deleted at the next visit |
 
 ## Services and deploys
 
