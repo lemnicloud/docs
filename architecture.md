@@ -650,9 +650,28 @@ jail stdout/stderr → runner (adds namespace/service/release labels)
 
 ```
 each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
-  scrapes: node_exporter, runner /metrics (per-jail rctl usage, checkout durations), caddy /metrics (per_host),
+  scrapes: node_exporter, runner /metrics (cells and volumes), caddy /metrics (per_host),
            quickwit, backend, service /metrics (optional, declared per service)
 ```
+
+**The runner's exporter.** With `metrics_listen` set in `runner.json` (off by default, for example `127.0.0.1:9101`), the runner serves Prometheus text at `GET /metrics`:
+
+| Series | Type | Source |
+|---|---|---|
+| `angelcloud_cell_cpu_percent` | gauge | rctl `pcpu`, percent of one core, the unit of the tier's CPU |
+| `angelcloud_cell_memory_bytes` | gauge | rctl `memoryuse`, the counter the tier's memory cap uses |
+| `angelcloud_cell_disk_read_bytes_per_second` | gauge | rctl `readbps` |
+| `angelcloud_cell_disk_write_bytes_per_second` | gauge | rctl `writebps` |
+| `angelcloud_cell_network_receive_bytes_total` | counter | the cell's epair, with `iface` set to `platform` or `private` |
+| `angelcloud_cell_network_transmit_bytes_total` | counter | same |
+| `angelcloud_volume_used_bytes` | gauge | `zfs used` |
+| `angelcloud_volume_quota_bytes` | gauge | `zfs refquota`, the volume's size |
+
+- **Labels:** cells carry `namespace_id`, `service_id`, `service`, `cell_id` and `slot`. Volumes carry `namespace_id` and `volume_id`. Build jails aren't reported.
+- **No commands for cells.** Jail usage comes from the `rctl_get_racct` system call (what `rctl -u` uses), one call per cell. Network bytes come from one read of the kernel's interface list (`NET_RT_IFLIST`, what `netstat -ib` uses). Volume space is one `zfs get` per scrape.
+- **Disk IO is a rate.** rctl keeps the current bytes per second, not a running total, so disk IO is a gauge. Network bytes are counters, read on the host side of each epair and swapped to the cell's point of view.
+- **Scrapes never wait for a reconcile.** Each reconcile saves the cells and volumes it ended with, and a scrape reports on those. A cell whose jail died since then reads as zero until the next pass restarts it.
+- **Not yet:** checkout durations, and the endpoint vmagent would use to discover services' own `/metrics`.
 
 - vmagent discovers jails through `http_sd_configs` pointed at the local runner, so deploys never rewrite scrape config.
 - Tenant isolation: the backend proxies queries and adds `extra_label=namespace_id=<id>` (or `service_id`) to every request.
