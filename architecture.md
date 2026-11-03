@@ -678,7 +678,7 @@ each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
 - **Checked on the edge host** (FreeBSD 15.1): the kstats exist for jail roots, volumes and checkouts, and grow with use.
 
 - vmagent discovers jails through `http_sd_configs` pointed at the local runner, so deploys never rewrite scrape config.
-- Tenant isolation: users see metrics in Grafana, embedded in the service page's Monitoring & logs tab. Each namespace has its own Grafana org. Its VictoriaMetrics datasource adds `extra_label=namespace_id=<id>` to every query, and its VictoriaLogs datasource sends `AccountID` for that namespace's tenant. See [monitoring.md](monitoring.md).
+- Tenant isolation: users see metrics in Grafana, embedded in the service page's Logs & monitoring tab. Each namespace has its own Grafana org. Its VictoriaMetrics datasource adds `extra_label=namespace_id=<id>` to every query, and its VictoriaLogs datasource sends `AccountID` for that namespace's tenant. See [monitoring.md](monitoring.md).
 - Later: vmalert, with user-defined alert rules stored in PocketBase.
 
 ## Deploy flow
@@ -700,7 +700,7 @@ Status as of November 2026, in the order planned:
 1. **Done.** One host: backend, a runner pool with the tiers the operator defines for it, the `runtimes` collection and runtime builds (from a minimal `none` runtime up), git checkouts, build scripts, file-based config injection, the watch endpoint, a release becoming a running jail. Runs on the dev VM (arm64) and on an amd64 host.
 2. **Done.** load-balancer: admin-installed Caddy registered by URL, the backend's edge reconciler, certificates (DNS-challenge wildcard, certificate files, or on demand), `tls/ask`.
 3. **Done except member management.** frontend: sign in and sign up, namespaces (create, limits, delete, a read-only member list), services (deploy, cells and scaling, environment variables, volumes, networks), tier groups. Adding, changing and removing members happens in PocketBase at `/_/` for now.
-4. **In progress.** Observability: runners send logs to VictoriaLogs, and the Monitoring & logs tab's Grafana org has a VictoriaLogs datasource and a VictoriaMetrics datasource. The console has no Logs tab of its own.
+4. **In progress.** Observability: runners send logs to VictoriaLogs, and the Logs & monitoring tab's Grafana org has a VictoriaLogs datasource and a VictoriaMetrics datasource. The console has no Logs tab of its own.
 5. **Not started.** Deploy keys for private repositories (a token in the `https://` URL works today), git push webhooks, CLI.
 6. **Not started**, beyond runner heartbeats. Multiple hosts and pools: WireGuard between hosts, a scheduler across runners, `zfs send` of releases, rescheduling.
 7. **Single host done.** Networks; VXLAN over WireGuard across hosts is next (see [networks.md](networks.md)).

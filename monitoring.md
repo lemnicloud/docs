@@ -1,6 +1,6 @@
-# Monitoring & logs
+# Logs & monitoring
 
-The service page's Monitoring & logs tab shows a Grafana dashboard in an iframe. The service header and tab bar stay put, and the frame fills the rest of the page. Its URL is `/ns/$ns/services/$service/monitoring`. Grafana runs on the monitoring host behind Caddy. Users never sign in to Grafana themselves. The backend signs them in as their namespace's Grafana user.
+The service page's Logs & monitoring tab shows a Grafana dashboard in an iframe. The service header and tab bar stay put, and the frame fills the rest of the page. Its URL is `/ns/$ns/services/$service/monitoring`. Grafana runs on the monitoring host behind Caddy. Users never sign in to Grafana themselves. The backend signs them in as their namespace's Grafana user.
 
 ## Pieces
 

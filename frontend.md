@@ -110,20 +110,20 @@ The summary lists source, branch, URL, tier group, tier and the total (cells × 
 
 ### Volumes
 
-`/ns/$ns/volumes`, in the sidebar between Services and Networks. One card per volume: name, used space of its size, status (Preparing, Ready, Failed, Deleting) and the service it's attached to, at which path. **Create volume** asks for a name, a size (MB or GB) and, when the tier groups are on more than one runner pool, a tier group (the volume goes on its pool; groups on the same pool are interchangeable here). Each card can **Resize** (grow only), **Attach** (a service on the volume's runner pool, and a path under `/srv/`) or **Detach**, and **Delete** (disabled while attached; asks for the volume's name).
+`/ns/$ns/volumes`, in the sidebar between Services and Networks. The cards use the same grid as the service cards. One card per volume: name, used space of its size, status (Preparing, Ready, Failed, Deleting) and the service it's attached to, at which path. **Create volume** asks for a name, a size (MB or GB) and, when the tier groups are on more than one runner pool, a tier group (the volume goes on its pool; groups on the same pool are interchangeable here). Each card can **Resize** (grow only), **Attach** (a service on the volume's runner pool, and a path under `/srv/`) or **Detach**, and **Delete** (disabled while attached; asks for the volume's name).
 
 On a service's **Settings** tab, a **Volumes** card lists its attached volumes with their paths and usage, detaches them, and attaches an unattached volume on the same runner pool. With a volume, the Scale card shows one cell instead of the stepper.
 
 ### Networks
 
-`/ns/$ns/networks`, in the sidebar between Services and Activity. One card per network: name, IP range, and its services with their private names (`<service>.<network>.internal`). **Create network** opens a dialog with the name and an IP range prefilled with a `/16` that doesn't overlap the namespace's other networks. The console checks the range with the backend's rules as you type. Create stays disabled once the namespace is at its private-network limit, and the page says how many it can have. Delete is disabled while a network has services. See [networks.md](networks.md).
+`/ns/$ns/networks`, in the sidebar between Services and Activity. The cards use the same grid as the service cards. One card per network: name, IP range, and its services with their private names (`<service>.<network>.internal`). **Create network** opens a dialog with the name and an IP range prefilled with a `/16` that doesn't overlap the namespace's other networks. The console checks the range with the backend's rules as you type. Create stays disabled once the namespace is at its private-network limit, and the page says how many it can have. Delete is disabled while a network has services. See [networks.md](networks.md).
 
 ### Service page
 
 - **Header:** name, status, repository, type; **Visit** (web) and a split **Deploy** button whose arrow opens a popover to deploy another branch, tag or commit.
 - **Overview tab:** a **Details** card, "How this service runs, and where it's reached" (domain, release and commit, branch, entrypoint, build, runtime, private name if the service is in a network; there's one service per environment, so nothing on it says production or release), tier (tier group, cells × tier, total CPU and memory, and the same disk and network rows, per cell, when the tier has any), the cells table (slot, state, release, started, note), and the latest deployment with its event timeline.
-- **Monitoring & logs body:** the frame has no side padding. It runs to the edges and fills the rest of the page. The header and the tab bar keep the page padding.
-- **Monitoring & logs:** the service's Grafana dashboard in a frame, in the console's theme (light or dark). Shown when `GET /api/platform/info` returns a `monitoring_url`. It loads only while the tab is open, and loads again when the theme changes. See [monitoring.md](monitoring.md).
+- **Logs & monitoring body:** the frame has no side padding. It runs to the edges and fills the rest of the page. The header and the tab bar keep the page padding.
+- **Logs & monitoring:** the service's Grafana dashboard in a frame, in the console's theme (light or dark). Shown when `GET /api/platform/info` returns a `monitoring_url`. It loads only while the tab is open, and loads again when the theme changes. See [monitoring.md](monitoring.md).
 - **Tab links:** each tab has its own URL. Overview is `/ns/$ns/services/$service`. The others add `/monitoring`, `/deployments`, `/environment`, `/shell` or `/settings`. Only the open tab is the current link. An unknown tab, or one the service doesn't offer, returns to the overview URL.
 - **Tab bar:** the selected tab is a flat mark in the bar, with no shadow. The window keeps a vertical scrollbar on a short tab too, so opening a longer one does not shift the page sideways. A dialog or popover does not add a second gap for that bar.
 - **Deployments tab:** every deploy and env change, newest first; the latest shows its timeline.
@@ -137,7 +137,7 @@ On a service's **Settings** tab, a **Volumes** card lists its attached volumes w
 - The current namespace comes from the URL (`$ns`), so links and browser history always say where you are.
 - Status refreshes by polling (2–3 seconds) in v0; PocketBase realtime subscriptions later.
 - Mutations go through TanStack Query; results and errors are reported with toasts.
-- The browser never reaches VictoriaLogs or VictoriaMetrics. Metrics and logs are in the Monitoring & logs frame.
+- The browser never reaches VictoriaLogs or VictoriaMetrics. Metrics and logs are in the Logs & monitoring frame.
 - The console host sends a strict CSP: `default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; font-src 'self'; frame-ancestors 'none'`. Self-hosted fonts and same-origin API calls keep this possible.
 
 ## Voice

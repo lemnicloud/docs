@@ -7,5 +7,5 @@ Design documents for angelcloud.
 - [namespaces.md](namespaces.md): resource ownership and access control
 - [collections.md](collections.md): PocketBase collection schemas and access rules
 - [networks.md](networks.md): private networks between a namespace's services
-- [monitoring.md](monitoring.md): the console's Monitoring & logs tab, Grafana per namespace
+- [monitoring.md](monitoring.md): the console's Logs & monitoring tab, Grafana per namespace
 - [frontend.md](frontend.md): console stack, design system, and the public landing page
