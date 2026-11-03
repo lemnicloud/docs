@@ -216,6 +216,7 @@ See [namespaces.md](namespaces.md) for the model.
 | `limit_networks` | number | The same, for how many private networks the namespace may have. The platform default is `namespaces.limit_networks` |
 | `readers`, `writers`, `admins` | → users (many) | Maintained by a hook from `namespace_members`; used by access rules |
 | `grafana_org_id` | number, hidden | The namespace's Grafana org. Set by the backend on the first Monitoring visit. See [monitoring.md](monitoring.md#tenancy) |
+| `logs_account_id` | number, hidden | VictoriaLogs AccountID for this namespace's logs. Assigned once, on create, and never changed. `0` is unused. ProjectID is always `0` |
 | `egress_ip` | text | Later: optional static outbound IP |
 
 ### `namespace_members` · v0
