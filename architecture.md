@@ -633,10 +633,11 @@ jail stdout/stderr → daemon(8) syslog → per-cell Unix datagram socket
 ```
 
 - The runner binds `<privateDir>/log` before the jail starts. It parses RFC 5424 with an RFC 3164 fallback, uses receipt time, replaces identity fields with the watch snapshot, truncates messages above 16 KiB, and sends NDJSON batches. `stdout` and `stderr` are intentionally combined in v1.
-- Delivery is best effort and fileless. A runner keeps at most 10,000 entries or 16 MiB in memory, preserves one failed batch for retry, and drops the oldest queued entries under pressure. A missing configuration drains and discards socket traffic. There is no disk spool and workloads never wait for VictoriaLogs.
+- Delivery is best effort and fileless. A runner keeps at most 10,000 entries or 16 MiB in memory, preserves one failed batch for retry, and drops the oldest queued entries under pressure. A batch VictoriaLogs refuses with a 4xx (other than 408 and 429) is dropped, so it can't hold back the logs behind it. A missing configuration drains and discards socket traffic. There is no disk spool and workloads never wait for VictoriaLogs.
+- Lines a cell writes while its runner is stopped or restarting are lost. Nothing reads the socket then, and the runner binds a fresh one when it comes back. The workload itself keeps running.
 - `logs.victorialogs_url` is one global `platform_config` HTTP(S) base URL. The backend never exposes it to users. Retention, storage, backups, and VictoriaLogs authentication are operator-managed.
 - `GET /api/services/{id}/logs` and `/logs/tail` check namespace reader access. Every VictoriaLogs request includes `extra_stream_filters={"service_id":"<id>"}`. Search is plain text escaped into a case-insensitive `_msg` regexp; users cannot submit LogsQL.
-- The console's live mode uses authenticated streaming fetch through the backend. The backend proxies VictoriaLogs tail records as SSE with a ten-second overlap; the browser deduplicates by `log_id`.
+- The console's live mode uses authenticated streaming fetch through the backend. The backend proxies VictoriaLogs tail records as SSE with a ten-second overlap; the browser deduplicates by `log_id`. The stream opens before the backend reaches VictoriaLogs, which sends nothing until a service has a new line, and carries a keepalive every 15 seconds. The console resets its reconnect backoff only once data arrives. Log times always have nine fraction digits, so they sort correctly as text.
 
 ### Metrics: VictoriaMetrics
 
