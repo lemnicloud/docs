@@ -106,7 +106,7 @@ Why denormalize: checking membership and role through two separate `@collection.
 - **Limits:** total CPU and memory of running services and total volume size, as above. Later: allowed tiers (all public tiers by default, plus non-public tiers granted to the namespace) and custom domains. See [architecture.md](architecture.md#runner-pools-and-tiers).
 - **Networking:** pf denies all traffic between jails on the platform network, including jails in the same namespace. A namespace can create its own networks (overlapping other namespaces' ranges is fine), and only services in the same network can talk. See [networks.md](networks.md).
 - **Egress IP:** a namespace can optionally get a static outbound public IP.
-- **Logs:** each namespace has a `logs_account_id`. The runner writes that namespace's lines with VictoriaLogs `AccountID` set to it and `ProjectID` 0, and still records `namespace_id` as a plain field. The backend checks namespace reader access, sends the same headers, and forces an `extra_stream_filters` service filter. Tenant 0 is not read. It only holds logs from before tenants.
+- **Logs:** each namespace has a `logs_account_id`. The runner writes that namespace's lines with VictoriaLogs `AccountID` set to it and `ProjectID` 0, and still records `namespace_id` as a plain field. The namespace's Grafana datasource sends the same headers. Tenant 0 is not read. It only holds logs from before tenants.
 - **Metrics:** every series carries `namespace_id`; the backend's metrics proxy forces it with `extra_label`.
 - **Billing:** usage is attributed to namespaces, never to users.
 - **Moving resources:** a service moves by changing its `namespace`. Its cells, environment variables and domains follow. Requires `admin` in both namespaces.
