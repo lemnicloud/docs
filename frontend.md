@@ -51,6 +51,7 @@ frontend/
   - **Navigation** for the current namespace: Services, Activity, Members, Settings.
   - **Verification notice** under the header while the user's account isn't verified: they can look around, and creating or deploying waits for an administrator. While it shows, the console re-reads the account every 30 seconds, so it goes away on its own once an operator verifies them. Refused writes show the backend's message in a toast.
 - **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the **account menu**: an avatar that opens a popover with the handle and email, the personal namespace, a theme submenu (light, dark, system) that opens beside it, and sign out.
+- **Width:** console pages use the full width beside the sidebar, with the page padding. The landing page keeps its centered column.
 
 ## Landing
 
@@ -121,7 +122,7 @@ On a service's **Settings** tab, a **Volumes** card lists its attached volumes w
 
 - **Header:** name, status, repository, type; **Visit** (web) and a split **Deploy** button whose arrow opens a popover to deploy another branch, tag or commit.
 - **Overview tab:** a **Details** card, "How this service runs, and where it's reached" (domain, release and commit, branch, entrypoint, build, runtime, private name if the service is in a network; there's one service per environment, so nothing on it says production or release), tier (tier group, cells × tier, total CPU and memory, and the same disk and network rows, per cell, when the tier has any), the cells table (slot, state, release, started, note), and the latest deployment with its event timeline.
-- **Width:** every tab uses the full width of the content area. The header and the tab bar keep the page padding. Monitoring & logs is the one tab whose body has no side padding: the frame runs to the edges and fills the rest of the page.
+- **Monitoring & logs body:** the frame has no side padding. It runs to the edges and fills the rest of the page. The header and the tab bar keep the page padding.
 - **Monitoring & logs:** the service's Grafana dashboard in a frame, in the console's theme (light or dark). Shown when `GET /api/platform/info` returns a `monitoring_url`. It loads only while the tab is open, and loads again when the theme changes. See [monitoring.md](monitoring.md).
 - **Tab links:** each tab has its own URL. Overview is `/ns/$ns/services/$service`. The others add `/monitoring`, `/deployments`, `/environment`, `/shell` or `/settings`. Only the open tab is the current link. An unknown tab, or one the service doesn't offer, returns to the overview URL.
 - **Tab bar:** the selected tab is a flat mark in the bar, with no shadow. The window keeps a vertical scrollbar on a short tab too, so opening a longer one does not shift the page sideways.
