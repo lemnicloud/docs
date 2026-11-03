@@ -121,7 +121,8 @@ On a service's **Settings** tab, a **Volumes** card lists its attached volumes w
 
 - **Header:** name, status, repository, type; **Visit** (web) and a split **Deploy** button whose arrow opens a popover to deploy another branch, tag or commit.
 - **Overview tab:** a **Details** card, "How this service runs, and where it's reached" (domain, release and commit, branch, entrypoint, build, runtime, private name if the service is in a network; there's one service per environment, so nothing on it says production or release), tier (tier group, cells × tier, total CPU and memory, and the same disk and network rows, per cell, when the tier has any), the cells table (slot, state, release, started, note), and the latest deployment with its event timeline.
-- **Monitoring tab:** the service's Grafana dashboard in a frame, in the console's theme (light or dark). Shown when `GET /api/platform/info` returns a `monitoring_url`. It loads only while the tab is open, and loads again when the theme changes. See [monitoring.md](monitoring.md).
+- **Monitoring & logs:** the service's Grafana dashboard in a frame, in the console's theme (light or dark). Shown when `GET /api/platform/info` returns a `monitoring_url`. The frame fills the page under the header. It loads only while the tab is open, and loads again when the theme changes. See [monitoring.md](monitoring.md).
+- **Tab links:** each tab has its own URL. Overview is `/ns/$ns/services/$service`. The others add `/monitoring`, `/deployments`, `/environment`, `/shell` or `/settings`. An unknown tab, or one the service doesn't offer, returns to the overview URL.
 - **Deployments tab:** every deploy and env change, newest first; the latest shows its timeline.
 - **Environment tab:** the env editor with **Save and roll**, plus the variables the platform sets.
 - **Shell tab:** a dark terminal for namespace writers, shown when the runtime's `shell` is set. It fills the space under the page header. It connects only while the tab is open, and leaving the tab closes it. A service has one session, on its lowest-numbered running cell, and the session ends after 10 minutes with no typing. When it ends, the terminal says so and can be opened again. It is a shell in the service's working directory, with the service's variables in the environment.
@@ -133,7 +134,7 @@ On a service's **Settings** tab, a **Volumes** card lists its attached volumes w
 - The current namespace comes from the URL (`$ns`), so links and browser history always say where you are.
 - Status refreshes by polling (2–3 seconds) in v0; PocketBase realtime subscriptions later.
 - Mutations go through TanStack Query; results and errors are reported with toasts.
-- The browser never reaches VictoriaLogs or VictoriaMetrics. Metrics and logs are in the Monitoring tab's Grafana frame.
+- The browser never reaches VictoriaLogs or VictoriaMetrics. Metrics and logs are in the Monitoring & logs frame.
 - The console host sends a strict CSP: `default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; font-src 'self'; frame-ancestors 'none'`. Self-hosted fonts and same-origin API calls keep this possible.
 
 ## Voice
