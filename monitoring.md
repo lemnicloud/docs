@@ -21,7 +21,7 @@ The org's id is kept in the namespace's `grafana_org_id`. Isolation comes from t
 
 ## Flow
 
-1. The console shows the tab when `GET /api/platform/info` returns a `monitoring_url`. The tab holds an iframe and a hidden form. The form posts `token=<PocketBase token>` (form encoded) into the frame, to `<monitoring_url>/angelcloud/<service id>`.
+1. The console shows the tab when `GET /api/platform/info` returns a `monitoring_url`. The tab holds an iframe and a hidden form. The form posts `token=<PocketBase token>` and `theme=light` or `theme=dark` (the console's current theme, form encoded) into the frame, to `<monitoring_url>/angelcloud/<service id>`. Switching the console's theme posts the form again.
 2. Caddy rewrites that to the backend's `POST /api/monitoring/services/{id}`. The backend:
    1. checks the token, and that the user reads the service's namespace. Otherwise 403.
    2. sets up Grafana with the admin's Basic auth. Every step is get-or-create, so a failed run is finished by the next one:
@@ -31,7 +31,7 @@ The org's id is kept in the namespace's `grafana_org_id`. Isolation comes from t
       - **User.** Created when missing, made a Viewer of the org (or set back to Viewer), and switched to the org.
       Setup runs one at a time, so two first visits don't both create an org.
    3. stores a session: a random 32-byte token, kept as its sha256, for the user and namespace, for 12 hours. Expired sessions are deleted then.
-   4. answers 303 to `/d/<dashboard uid>/angelcloud-service?orgId=<org>&var-datasource=<datasource uid>&var-service_id=<service id>&from=now-6h&to=now&timezone=browser&kiosk&_dash.hideVariables&_dash.hideLinks&refresh=1m`, with `Set-Cookie: angelcloud_grafana_session=<token>; HttpOnly; Secure; Path=/`.
+   4. answers 303 to `/d/<dashboard uid>/angelcloud-service?orgId=<org>&var-datasource=<datasource uid>&var-service_id=<service id>&from=now-6h&to=now&timezone=browser&kiosk&_dash.hideVariables&_dash.hideLinks&refresh=1m&theme=<theme>`, with `Set-Cookie: angelcloud_grafana_session=<token>; HttpOnly; Secure; Path=/`.
 3. Every following request from the frame carries the cookie. Caddy asks the backend's `GET /api/monitoring/verify` first. It finds the session by the token's hash, checks it hasn't expired, and checks the user still reads the namespace. That's two lookups by index. It answers 200 with `Remote-User: angelcloud-ns-<namespace id>`, or 401 with the cookie cleared, so the next request goes to the normal OIDC login.
 4. Deleting a namespace deletes its sessions (relation cascade). The backend then deletes its Grafana org and user. A failure there is logged and doesn't block the delete.
 
