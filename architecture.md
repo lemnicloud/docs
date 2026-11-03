@@ -550,7 +550,7 @@ zroot/angelcloud                                   compression=zstd, atime=off, 
 
 ### Platform components
 
-- Each daemon gets a local config file: the runner reads `runner.json` (backend URL, its name and first-time join token, and local paths such as the ZFS prefix and generated jail configuration; see the runner's README). It holds nothing the backend decides. `cell_log_dir` remains temporarily as an upgrade cleanup input and is not used for new logs.
+- Each daemon gets a local config file: the runner reads `runner.json` (backend URL, its name and first-time join token, and local paths such as the ZFS prefix and generated jail configuration; see the runner's README). It holds nothing the backend decides.
 - What a runner should do comes from the backend through `/internal/watch`: a full snapshot of its desired state whenever the config revision moves. `platform_config` holds platform-wide settings; a record can carry a JSON Schema its value is checked against on save. The snapshot carries `global` and `runner:<id>` values. The runner consumes the global `logs.victorialogs_url`; runner-scoped values for that key are rejected. See [collections.md](collections.md#platform_config--v0) for the keys.
 - **Not yet: encryption at rest.** PocketBase's settings encryption (`--encryptionEnv`) isn't enabled, and secret environment variable values are stored in the clear in the database; the API never returns them. Both are planned: PocketBase's key from a 0400 file through rc.d, and a separate master key for secrets.
 
