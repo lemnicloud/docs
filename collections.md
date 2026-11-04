@@ -371,7 +371,7 @@ Persistent storage a namespace owns. See [architecture.md](architecture.md#volum
 | `name` | text | Letters, digits, hyphens and underscores; unique per namespace. Not a hostname |
 | `pool` | → runner_pools | Fixed. Only services whose tier's group is on this pool can attach it |
 | `size_mb` | number | The dataset's `refquota` (a cap, not a reservation); can grow, never shrink |
-| `service` | → services | The service it's attached to, if any; a service with a volume runs one cell |
+| `service` | → services | The service it's attached to, if any; a service with a volume runs at most one cell |
 | `mount_path` | text | Where, relative to `/srv`, for example `uploads`; normalized by a hook |
 | `runner` | → runners | Set by the backend when created; the volume never moves |
 | `desired_state` | select | `present`, `deleted`; set by the backend (a delete request marks it `deleted`) |
