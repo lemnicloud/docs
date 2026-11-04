@@ -51,7 +51,7 @@ frontend/
   - **Navigation** for the current namespace: Services, Activity, Members, Settings.
   - **Verification notice** under the header while the user's account isn't verified: they can look around, and creating or deploying waits for an administrator. While it shows, the console re-reads the account every 30 seconds, so it goes away on its own once an operator verifies them. Refused writes show the backend's message in a toast.
 - **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the **account menu**: an avatar that opens a popover with the handle and email, the personal namespace, a theme submenu (light, dark, system) that opens beside it, and sign out.
-- **Width:** console pages use the full width beside the sidebar, with the page padding. The landing page keeps its centered column.
+- **Width:** console pages use the full width beside the sidebar, with the page padding. Flex panels may shrink to the viewport instead of inheriting the minimum width of wide content. On a narrow screen, long repository names truncate, long domains wrap, and the service tab bar scrolls inside its own row so the document never scrolls sideways. Service content uses 16px side padding on a phone and 24px from the `sm` breakpoint. The landing page keeps its centered column.
 
 ## Landing
 
@@ -125,7 +125,7 @@ On a service's **Settings** tab, a **Volumes** card lists its attached volumes w
 - **Logs & monitoring body:** the frame has no side padding. It runs to the edges and fills the rest of the page. The header and the tab bar keep the page padding.
 - **Logs & monitoring:** the service's Grafana dashboard in a frame, in the console's theme (light or dark). Shown when `GET /api/platform/info` returns a `monitoring_url`. It loads only while the tab is open, and loads again when the theme changes. See [monitoring.md](monitoring.md).
 - **Tab links:** each tab has its own URL. Overview is `/ns/$ns/services/$service`. The others add `/monitoring`, `/deployments`, `/environment`, `/shell` or `/settings`. Only the open tab is the current link. An unknown tab, or one the service doesn't offer, returns to the overview URL.
-- **Tab bar:** the selected tab is a flat mark in the bar, with no shadow. The window keeps a vertical scrollbar on a short tab too, so opening a longer one does not shift the page sideways. A dialog or popover does not add a second gap for that bar.
+- **Tab bar:** the selected tab is a flat mark in the bar, with no shadow. On a narrow screen the row scrolls horizontally inside the service header; it does not set the page's minimum width or move the whole console off screen. The window keeps a vertical scrollbar on a short tab too, so opening a longer one does not shift the page sideways. A dialog or popover does not add a second gap for that bar.
 - **Deployments tab:** every deploy and env change, newest first; the latest shows its timeline.
 - **Environment tab:** the env editor with **Save and roll**, plus the variables the platform sets.
 - **Shell tab:** a dark terminal for namespace writers, shown when the runtime's `shell` is set. It fills the space under the page header. It connects only while the tab is open, and leaving the tab closes it. A service has one session, on its lowest-numbered running cell, and the session ends after 10 minutes with no typing. When it ends, the terminal says so and can be opened again. It is a shell in the service's working directory, with the service's variables in the environment.
