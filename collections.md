@@ -86,6 +86,7 @@ The keys the backend reads, all with scope `global`. Values are JSON: a string, 
 | `console.host` | string, for example `"console.apps.example.com"` | The console's hostname on the edge (with the edge's `console_upstream`) | No console route |
 | `edge.tls_ask_url` | string, for example `"http://127.0.0.1:3000/internal/tls/ask"` | On-demand certificates, gated by this URL, when the edge has neither a DNS provider nor certificate files | No on-demand certificates |
 | `edge.tls_issuer` | `"acme"` | Who issues on-demand certificates | Caddy's internal CA |
+| `edge.service_proxy` | JSON object | Extra fields merged into every running service's `reverse_proxy`. `handler`, `upstreams`, `headers`, `load_balancing` and `health_checks` stay as the backend renders them. A service with no ready cell still returns 503 and does not receive this object | No extra fields |
 | `namespaces.user_creation` | `true` or `false` | Whether every user can create shared namespaces. A user with `namespace_creator` can still create one when this is `false`. See [namespaces.md](namespaces.md#creating-shared-namespaces) | `true` |
 | `namespaces.limit_cpu` | number of vCPU | Default CPU limit of every namespace; see [namespaces.md](namespaces.md#limits) | No limit |
 | `namespaces.limit_memory_mb` | whole number of MB | Default memory limit | No limit |
