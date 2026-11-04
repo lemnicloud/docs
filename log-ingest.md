@@ -9,6 +9,7 @@ Cell stdout and stderr do not go through it. The runner still pushes those, one 
 - The tenant is the top-level string `logs_account_id`, parsed as a canonical base-10 integer that fits in 32 bits. It is sent as the VictoriaLogs `AccountID` header. `ProjectID` is the configured value, 0 unless changed.
 - `"0"` is a real tenant. It is the edge's own requests. A bad or missing account is not rewritten to 0.
 - One HTTP body contains one tenant.
+- Every line has the stream label `source` set to `http`. Cell logs from the runner use `source` `app`.
 - The source checkpoint moves only after the line is in the local queue and that write has been `fsync`ed.
 - Delivery is at least once. A retried request can duplicate a line that VictoriaLogs already stored.
 - The queue has a maximum size. Past that, reading waits. Records are not dropped to make room.
