@@ -221,7 +221,7 @@ See [namespaces.md](namespaces.md) for the model.
 | `limit_memory_mb` | number | The same, for memory in MB |
 | `limit_storage_mb` | number | The same, for total volume size in MB |
 | `limit_networks` | number | The same, for how many private networks the namespace may have. The platform default is `namespaces.limit_networks` |
-| `repo_quota_mb` | number | Cap on this namespace's repository datasets, in MB. `0` uses `namespaces.limit_repo_mb`, `-1` allows none, above `0` is its own cap. The runner sets it as the ZFS `quota` of `repos/<namespace>`. Operators only |
+| `limit_repo_mb` | number | Cap on this namespace's repository datasets, in MB. `0` uses the platform default `namespaces.limit_repo_mb`, `-1` allows none, above `0` is its own cap. The runner sets it as the ZFS `quota` of `repos/<namespace>`. Operators only |
 | `credits` | number | Balance, in millionths of a dollar (Settings shows `60000000` as $60.000000 and `60` as $0.000060, the top bar rounds to $60.00 and $0.00). `0` is an empty balance. A negative number is debt, not a sentinel. Operators set it. Every five minutes the job subtracts cell-hours, priced by each tier's `credits_per_hour`, from the namespaces due that minute. Below zero, paid cells stop until the balance is zero or above. Members can read it and cannot change it |
 | `credits_hour` | text, hidden | The UTC hour this namespace was last charged (`2026-11-04T18`). Stops the same hour from being charged twice |
 | `credits_minute` | number, hidden | UTC minute when this namespace is charged. One of 0, 5, 10, ..., 55. Chosen once on create and never changed |

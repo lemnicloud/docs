@@ -525,7 +525,7 @@ Everything a runner stores lives in ZFS under one prefix, **`zroot/angelcloud`**
 ```
 zroot/angelcloud                                   compression=zstd, atime=off, setuid=off (inherited)
 ├── templates/<runtime>/v<n>@ready                 runtime versions: the jail root userland, read-only
-├── repos/<namespace>                              quota is the namespace's repository cap (namespaces.repo_quota_mb)
+├── repos/<namespace>                              quota is the namespace's repository cap (namespaces.limit_repo_mb)
 │   └── <service>
 │       ├── git                                    git object store, not mounted in any cell
 │       └── <release>                              that release's tree, nullfs-mounted read-only at /srv
@@ -537,7 +537,7 @@ A checkout from before this layout is still `repos/<service>`, with its git meta
 
 - **Jails cost nothing to create.** A jail's root is a clone, so it takes no space until something writes, and nothing can write because it is read-only. Its `/srv` is a nullfs mount of one release's checkout, not a copy.
 - **Who writes what:** the runner writes `templates` and `repos`. Services only ever write their `volumes`.
-- **Repository cap:** `zfs quota` on `repos/<namespace>` counts that dataset and every checkout under it. `namespaces.repo_quota_mb` sets it. `0` uses `namespaces.limit_repo_mb`. `-1` allows none. A positive number is that namespace's cap in MB. Unset in both places means no cap (`quota=none`). A system namespace has none. `used` on the namespace dataset is what `angelcloud_repo_used_bytes` reports for this runner. Editor input itself is capped at 512 KB.
+- **Repository cap:** `zfs quota` on `repos/<namespace>` counts that dataset and every checkout under it. `namespaces.limit_repo_mb` on the namespace sets it. `0` uses the platform default of the same name. `-1` allows none. A positive number is that namespace's cap in MB. Unset in both places means no cap (`quota=none`). A system namespace has none. `used` on the namespace dataset is what `angelcloud_repo_used_bytes` reports for this runner. Editor input itself is capped at 512 KB.
 - **Volumes:** each volume's `refquota` is its size, and nothing is reserved up front (thin provisioning). See [Volumes](#volumes).
 - **Open decisions for volumes:** per-volume `recordsize`; native encryption per namespace with the key held by the backend; snapshot schedule and user-facing restores; and whether deleted volumes wait out a grace period before being destroyed.
 
