@@ -219,7 +219,7 @@ See [namespaces.md](namespaces.md) for the model.
 | `limit_memory_mb` | number | The same, for memory in MB |
 | `limit_storage_mb` | number | The same, for total volume size in MB |
 | `limit_networks` | number | The same, for how many private networks the namespace may have. The platform default is `namespaces.limit_networks` |
-| `credits` | number | Balance, in ten-thousandths of a credit (the console shows `600000` as 60.0000). Operators set it. Every five minutes the job subtracts cell-hours, priced by each tier's `credits_per_hour`, from the namespaces due that minute. It can go below zero. Below zero, paid cells stop until the balance is zero or above. Members can read it and cannot change it |
+| `credits` | number | Balance, in ten-thousandths of a credit (the console shows `600000` as 60.0000). `0` is an empty balance. A negative number is debt, not a sentinel. Operators set it. Every five minutes the job subtracts cell-hours, priced by each tier's `credits_per_hour`, from the namespaces due that minute. Below zero, paid cells stop until the balance is zero or above. Members can read it and cannot change it |
 | `credits_hour` | text, hidden | The UTC hour this namespace was last charged (`2026-11-04T18`). Stops the same hour from being charged twice |
 | `credits_minute` | number, hidden | UTC minute when this namespace is charged. One of 0, 5, 10, ..., 55. Chosen once on create and never changed |
 | `charge_credits` | bool | Operator switch. Setting it charges this namespace now, ignoring its minute and whether this hour was already charged. The save stores it as false again. Members cannot set it |
