@@ -1,6 +1,6 @@
 # Architecture
 
-angelcloud is a fly.io/Heroku-style PaaS. Users point a service at a git repository and give it an entrypoint. The runner keeps a checkout of the repository in ZFS and runs it in FreeBSD jails on a runtime the operator defines. A Caddy edge routes each web service's subdomain to its jail, and a PocketBase control plane holds the desired state of everything.
+angelcloud is a fly.io/Heroku-style PaaS. Users point a service at a git repository or paste a single source file, then give it an entrypoint. The runner materializes that source in ZFS and runs it in FreeBSD jails on a runtime the operator defines. A Caddy edge routes each web service's subdomain to its jail, and a PocketBase control plane holds the desired state of everything.
 
 Related docs:
 
@@ -19,8 +19,8 @@ Related docs:
 
 ```
 namespace          who owns it
-└─ service         a git repository plus how to run it (type: web | worker | cron)
-   ├─ release      one commit with one set of environment variables, on one runtime version
+└─ service         git or one editor file, plus how to run it (type: web | worker | cron)
+   ├─ release      one immutable source snapshot and environment, on one runtime version
    ├─ deployment   rolling the service's cells onto a new release (a deploy or a variable change)
    └─ cell         the smallest unit of deployment: one jail running one release of the service
 runtime            an operator-defined jail base, from a minimal FreeBSD userland (`none`) to one with a language runtime (for example node24)
@@ -114,29 +114,29 @@ Field-level schemas and access rules: [collections.md](collections.md).
 |---|---|
 | `users` (auth) | People. Own nothing directly. |
 | `namespaces`, `namespace_members` | Ownership and access. See [namespaces.md](namespaces.md). |
-| `services` | Name, namespace, `type`, cron schedule, `repo_url`, `ref` (branch, default `master`), `root_dir`, `runtime`, `entrypoint`, `port`, health path, `tier`, `cell_count`, `desired_state` (running/stopped), autostart policy, plus `release` (what its cells should run) and `env_version`, both written by the backend |
+| `services` | Name, namespace, `type`, either `repo_url` + `ref` or `source_filename` + `source_code`, `root_dir`, `runtime`, `entrypoint`, `port`, health path, `tier`, `cell_count`, `desired_state` (running/stopped), plus `release` (what its cells should run) and `env_version`, both written by the backend |
 | `cells` | One jail running one release of a service: release, runner, slot, tier, placed resources, `desired_state`, plus `actual_state`, ip, `ready_at`, restarts and last exit reason reported by its runner |
 | `env_vars` | A service's environment variables: key, value, secret flag, an `immutable` flag, and a hidden `secret_value`. Written only through `PUT /api/services/{id}/env`. |
 | `runtimes` | Operator-managed runtime definitions: packages, files, setup commands, envs, smoke tests, pools. See [Runtimes](#runtimes). |
 | `runtime_versions` | Built runtime versions per pool, written by runners: version, definition hash, status, snapshot, FreeBSD version, packages, audit |
 | `runner_pools` | Platform-managed: name, overcommit ratios, labels, join tokens. See [Runner pools and tiers](#runner-pools-and-tiers). |
 | `tiers` | Platform-managed: name, pool, CPU, memory, process and file limits, public flag, order, enabled. Disk is not part of a tier. |
-| `releases` | Service, `ref`, resolved `commit_sha`, runtime version, entrypoint and port at deploy time, `status` (`queued` / `checking_out` / `ready` / `failed`), runner, version number, `env_version`, `reason` (`deploy` / `env`) |
+| `releases` | Service, Git `ref` or the snapshotted editor filename and code, content-derived `commit_sha`, runtime version, entrypoint and port at deploy time, `status` (`queued` / `checking_out` / `building` / `ready` / `failed`), runner, version number, `env_version`, `reason` (`deploy` / `env`) |
 | `runners` (auth) | Hosts, which log in as records: pool, reported arch, CPU and memory, allocatable capacity, labels, heartbeat, private address, WireGuard public key and node address, jail subnet |
 | `edges` | Caddy servers registered by the admin: admin URL, certificates, last applied revision, status |
 | `pool_join_tokens` | One-time tokens that assign a registering runner to a pool |
 | `networks` | Namespace-defined private networks: namespace, name, IP range, VXLAN ID. Services join one through `services.network`; cells record their address. See [networks.md](networks.md). |
 | `volumes` | Persistent ZFS datasets mounted at a directory under `/srv`, pinned to the runner the service runs on. See [Volumes](#volumes). |
 | `domains` | Custom domains and verification status |
-| `deployments` | Checkout and rollout records with status events |
+| `deployments` | Source preparation and rollout records with status events |
 | `platform_config` | Platform settings, scoped `global` or `runner:<id>`, with a JSON schema per key |
 
 Runners being an auth collection means API rules like `runner = @request.auth.id` limit each runner to its own releases and services.
 
 ### Custom logic
 
-- **Deploy:** `POST /api/services/{id}/deploy` (optionally with a `ref`) creates a release in `queued` and assigns its checkout to a runner in the service tier's pool. Later, git push webhooks call the same path.
-- **Placement:** a service's first deploy places it on a runner in its tier's pool (the fresh, ready runner with the fewest cells; later bin-packed by CPU and memory, filtered by labels and volume location). Later deploys keep its cells on that runner, where its checkout and volumes live. v0 puts all of a service's cells on one runner. In v0 there is one pool with one runner, which checks out and runs everything.
+- **Deploy:** `POST /api/services/{id}/deploy` (optionally with a Git `ref`) snapshots the service's Git or editor settings into a queued release and assigns source preparation to a runner in the service tier's pool. Later, Git push webhooks call the same path.
+- **Placement:** a service's first deploy places it on a runner in its tier's pool. Later deploys keep its cells on that runner, where its source tree and volumes live. v0 puts all of a service's cells on one runner.
 - **Rollout:** once a release is `ready`, the backend points the service at it and creates a new cell for every slot. When a slot's new cell is running and healthy, its old cell is set to stopped; the runner stops it and the cell record is deleted. The deployment succeeds when every slot has a healthy cell of the new release.
 - **Reaper:** marks runners dead after missed heartbeats and moves services without volumes to another runner.
 - **Cron services:** at each scheduled time, a cell is started; the runner stops it when the process exits.
@@ -152,11 +152,11 @@ Runners being an auth collection means API rules like `runner = @request.auth.id
 
 Logs and metrics never go into PocketBase's SQLite. Back up the database with Litestream or ZFS snapshots and `zfs send`.
 
-## Deploying from git
+## Deploying source
 
-Services are deployed from git, not from container images. Each service is tied to one repository, which lives as a working checkout in its own ZFS dataset on every runner that hosts the service. Every cell of the service mounts that live checkout read-only at `/srv`.
+Services are deployed from Git or the console's single-file editor, not from container images. Both become a working source tree in a ZFS dataset on the runner. An editor release snapshots its filename and contents, replaces the non-volume files in that tree, and uses a SHA-256 content identifier as its commit. Every cell mounts the live tree read-only at `/srv`.
 
-**A service can have a build script** (`services.build_script`), run after each checkout in a throwaway jail of its runtime (see [Builds](#builds)). Without one, the repository must already contain what the entrypoint runs, for example a statically linked binary for the pool's architecture.
+**A service can have a build script** (`services.build_script`), run after its Git checkout or editor file is prepared in a throwaway jail of its runtime (see [Builds](#builds)). Without one, the source tree must already contain what the entrypoint runs.
 
 ### Runtimes
 
@@ -182,6 +182,8 @@ Inside the runner, a built runtime version is a read-only ZFS dataset called a *
 | `enabled` | yes | Disabled runtimes can't be chosen for new services; existing releases keep running |
 | `display_name`, `description`, `icon`, `sort_order` | `Node.js 24`, `Node.js 24 LTS with npm`, an SVG | What users see on the runtime card when they create a service. Presentation only: not part of the definition hash |
 | `example_entrypoint` | `node server.js` | The Entrypoint input's placeholder when this runtime is selected. Presentation only |
+| `example_source_filename`, `example_source_code` | `server.js`, a runnable Node HTTP server | The real initial contents of the single-file editor. The editor option is unavailable when either is empty. Presentation only; there is no fallback placeholder code. |
+| `example_build_script` | `npm install` | The optional build-script input's placeholder on service creation and settings. Presentation only; it is not saved unless the user enters a script. |
 | `shell` | `/bin/sh` | The program a console shell runs. Empty means the runtime has no shell, and the console hides the tab. Not part of the definition hash |
 | `application`, `entrypoint`, `default_port`, `private` | PostgreSQL: yes, `/usr/local/bin/angel-postgres`, `5432`, yes | Marks a ready-to-use application (see [Applications](#applications)). Not part of the definition hash |
 | `required_mount_path` | `data` | An application's volume path under `/srv`. When set, service creation fills it in and the path can't be changed. Empty means the user chooses. Only an application can set it. Not part of the definition hash |
@@ -236,8 +238,9 @@ On the dev VM, `node24` is 357 MB (npm pulls in Python for node-gyp).
 
 | Field | Default | Meaning |
 |---|---|---|
-| `repo_url` | (required) | An `https://` git URL, nothing else (no `git://`, `ssh://` or scp-style). A private repository embeds an access token: `https://user:token@host/repo.git`. |
+| `repo_url` | one source option | An `https://` Git URL, nothing else (no `git://`, `ssh://` or scp-style). A private repository embeds an access token. Mutually exclusive with editor source. |
 | `ref` | `master` | Branch or tag to deploy. Resolved to a commit SHA at deploy time. |
+| `source_filename`, `source_code` | one source option | A single safe filename and up to 512 KB of text, snapshotted into each release. Mutually exclusive with `repo_url`. |
 | `root_dir` | `/` | The working directory, for monorepos ("Working directory" in the console); the entrypoint runs in `/srv/<root_dir>`. |
 | `runtime` | (operator default, if set) | Which runtime to run on, for example `none`. |
 | `entrypoint` | (required) | The command that starts the service, for example `./bin/server`. Runs exactly as given. |
@@ -247,9 +250,10 @@ On the dev VM, `node24` is 357 MB (npm pulls in Python for node-gyp).
 
 ```
 release queued
-  → runner (on the host), worktree repos/<service>, git metadata gitdirs/<service>:
-      git fetch, resolve ref to a commit SHA, git checkout --force <sha>,
-      git clean -ffdx (excluding volume mount points)
+  → runner (on the host), source tree repos/<service>:
+      Git: fetch, resolve ref, checkout --force, clean (excluding volume paths)
+      editor: preserve volume paths, replace the rest with the snapshotted file,
+              identify it by SHA-256(filename + contents)
       with a build script: release = building, run it in a build jail (see Builds)
       release = ready
     failure (unreachable repository, bad token, unknown ref, a failing build): release = failed,
@@ -257,16 +261,16 @@ release queued
   → new cells on that runner roll in, slot by slot
 ```
 
-- **`/srv` is the live repository.** Every cell mounts `repos/<service>` read-only at `/srv` with nullfs. Git's metadata isn't in it: it lives in its own dataset, `gitdirs/<service>`, and the runner runs git with `--git-dir`/`--work-tree`, hooks off and fsmonitor off. A build writes into the checkout, and git config or hooks it could plant there would otherwise run as root on the next checkout; an in-tree `.git` from older checkouts is moved out, and anything else named `.git` is removed. `root_dir` is relative to it. Files in it can be executed (the entrypoint binary), but setuid bits are ignored (`setuid=off`).
+- **`/srv` is the live source tree.** Every cell mounts `repos/<service>` read-only at `/srv` with nullfs. For Git sources, metadata lives separately in `gitdirs/<service>` and the runner runs Git with hooks and fsmonitor disabled. For editor sources, the runner replaces every non-volume top-level entry with the release's snapshotted file. `root_dir` is relative to this tree.
 - **A deploy changes the files under running cells.** A process already running keeps the binary it started with (git replaces files rather than rewriting them, so the old inode lives on until the process exits), and the new cells that follow the checkout run the new code. An old cell whose process crashes and restarts before it is replaced picks up the new code early.
-- **No rollback.** The platform keeps no old versions of the code. To go back, users revert in git and deploy again.
+- **No rollback yet.** The shared live source tree is not versioned. To go back, users restore the previous Git revision or editor contents and deploy again.
 - **The binary must match the pool.** A statically linked binary only runs on the architecture it was built for, so a service's tier (and so its pool) decides which binary its repository must contain.
 - **Code and runtime are separate datasets.** Moving a service to a new runtime version only rolls its cells; nothing is checked out again.
 - **Git runs on the host, not in the jail,** so credentials never enter tenant jails and runtimes don't need git installed. Later deploys are an incremental `git fetch`.
 - **HTTPS only, and the URL is never stored on disk.** The checkout has no remote configured: the runner passes the URL to each `git fetch` with credential helpers disabled, so an embedded token never lands in `.git/config`, which every cell can read at `/srv`. Errors are reported and logged with the token replaced by `***`.
 - **Failures are explained, not dumped.** A failed checkout reports a reason the service's owner can act on (authentication failed, repository not found, host unreachable, no such branch). Commands, paths and host names stay in the runner's log.
 - **Open:** a token in `repo_url` is readable by every member of the namespace through the API. Moving it to a write-only secret (like secret env vars) is a follow-up.
-- **Multiple hosts, later:** each runner that hosts the service keeps its own checkout and checks out the same commit SHA, which git guarantees is the same content.
+- **Multiple hosts, later:** each runner that hosts a Git service checks out the same commit SHA; editor releases carry their exact filename and contents.
 
 ### Applications
 
@@ -285,7 +289,7 @@ PostgreSQL as an application, as on the dev VM: `packages` `["postgresql18-serve
 
 ### Builds
 
-A service's **build script** (`npm ci && npm run build`, a compiler, anything) runs after each checkout, and its output is what the cells run:
+A service's **build script** (`npm ci && npm run build`, a compiler, anything) runs after its source is prepared, and its output is what the cells run:
 
 - **Where:** a throwaway jail (`b<release>`) whose root is a writable clone of the release's runtime template, with the checkout mounted read-write at `/srv` and the script mounted read-only. It runs in `/srv/<root_dir>`, as `svc` (the checkout is handed to `svc` first), with `sh -e`, so the first failing command fails the build.
 - **Isolation:** the cells' network setup (a routed /31, egress only, nothing private reachable, the cell resolver for DNS) and the service's tier limits (CPU, memory, processes, open files).
@@ -484,11 +488,11 @@ c<cell>g<n> {                                       # jail name: cell ID plus st
 
 Everything else is a small set of commands: `zfs clone/snapshot/destroy/set`, `ifconfig epair create`, `jail -f <file> -c/-r`, `rctl -a`, and `pfctl -a angel/<jail> -f -`. All of it sits behind the driver interface, with a fake driver for tests. `runner/spike/` has working shell versions of every step.
 
-**Read-only root.** A jail's root is a clone of its runtime template with `readonly=on`, and its `/srv` is the service's live checkout, mounted read-only with nullfs (see [Storage](#storage)). Writable places inside the jail are only mounts from the host:
+**Read-only root.** A jail's root is a clone of its runtime template with `readonly=on`, and its `/srv` is the service's live source tree, mounted read-only with nullfs (see [Storage](#storage)). Writable places inside the jail are only mounts from the host:
 
 | Path in jail | Source on host | Mode | For |
 |---|---|---|---|
-| `/srv` | `repos/<service>` | ro | The service's repository, shared by its cells |
+| `/srv` | `repos/<service>` | ro | The service's Git checkout or editor source, shared by its cells |
 | `/srv/<path>` | the volume's dataset | rw, owned by `svc` | Service data |
 | `/var/run` | `/var/run/angel/<cell>` (tmpfs) | rw, searchable by the service user; regular files root-only | Start/stop scripts, the env file, linker hints, `daemon(8)` pid files, and the mode `0666` `/var/run/log` socket |
 
@@ -529,19 +533,19 @@ zroot/angelcloud                                   compression=zstd, atime=off, 
 
 - **Jails cost nothing to create.** A jail's root is a clone, so it takes no space until something writes, and nothing can write because it is read-only. Its `/srv` is a nullfs mount of the shared checkout, not a copy.
 - **Who writes what:** the runner writes `templates` and `repos`. Services only ever write their `volumes`.
-- **Limits:** not yet for repositories: a `repos` dataset has no quota of its own, so a huge repository could fill the pool. A platform-set `refquota` per repository is planned. This would be a platform limit, not part of a tier.
+- **Limits:** not yet for source datasets: `repos` has no quota, so a large Git repository or build output could fill the pool. A platform-set `refquota` is planned. Editor input itself is capped at 512 KB.
 - **Volumes:** each volume's `refquota` is its size, and nothing is reserved up front (thin provisioning). See [Volumes](#volumes).
 - **Open decisions for volumes:** per-volume `recordsize`; native encryption per namespace with the key held by the backend; snapshot schedule and user-facing restores; and whether deleted volumes wait out a grace period before being destroyed.
 
 ## Volumes
 
-**The jail root is mounted read-only**, and so is `/srv`, the service's live git checkout. A service can only write to its volumes. A **volume** is persistent storage that belongs to a namespace, like a network: it's created on its own, attached to a service at a directory inside the repository (for example `uploads` → `/srv/uploads`), and can be detached and attached to another service. It outlives the services it was attached to.
+**The jail root is mounted read-only**, and so is `/srv`, the service's live source tree. A service can only write to its volumes. A **volume** is persistent storage attached at a path inside that tree (for example `uploads` → `/srv/uploads`) and can outlive the service.
 
 - **Storage:** a ZFS dataset `zroot/angelcloud/volumes/<namespace>/<volume>` on one runner, owned by `svc`, with `exec=off` and `setuid=off` (files written at run time are data, never programs). The cell's nullfs mount of it says `noexec,nosuid` again: a nullfs mount doesn't inherit the dataset's `exec=off`, and on the dev VM a script in a volume still ran until it did. It is **thinly provisioned**: the size is a `refquota`, a cap, and space is used as data is written, so sizes can add up to more than the disk (overselling, like CPU and memory).
 - **Placement:** a volume belongs to a runner pool and is placed on one of its runners when it's created (the fresh runner with the fewest volumes). It never moves. A service with volumes always runs on their runner, so all of a service's volumes share one.
 - **At most one cell, one attachment.** A volume is attached to at most one service, and a service with any volume runs zero or one cell: scaling past one is refused, and attaching a volume to a service with more cells is refused until it's scaled down. Scaling to zero stops the cell but preserves the volume. Two cells never mount the same volume.
 - **Rollouts stop before they start.** A new cell needs the old cell's volumes, so for a service with volumes the old cell is stopped first, and the new one is created once its runner reports the old one gone: a short gap instead of the usual overlap. A volume that just moved from another service also waits until that service's old cell has let go of it. Attaching or detaching a volume rolls the cell the same way.
-- **Mounting:** the runner adds a read-write nullfs line to the jail's fstab, after the read-only `/srv` line, so the volume sits on top of the checkout. Mount points are created in the checkout as needed and kept by `git clean` (the release lists them). If the repository tracks files at that path, the volume hides them; the console says so when attaching.
+- **Mounting:** the runner adds a read-write nullfs line after the read-only `/srv` line. Mount points are kept during both Git cleaning and editor-source replacement. If Git tracks files at that path, the volume hides them.
 - **Path rules:** relative to `/srv`, normalized, letters, digits, dots, dashes and underscores only, no `.` or `..` segments, not `.git`, and no volume nested in or overlapping another of the same service.
 - **No symlinks on the path.** fstab mounts are resolved on the host. If the repository contained `uploads -> /etc`, mounting at `<jail root>/srv/uploads` would follow the link on the host and mount over the host's `/etc`. Before mounting, the runner checks every component of the path with `lstat` and refuses to start the cell if one is a symlink or a file, with a message the service's owner can act on.
 - **Size:** volumes can grow, never shrink; the runner updates the `refquota` in place, without a restart. The runner reports each volume's used space.
@@ -686,7 +690,7 @@ each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
 ## Deploy flow
 
 1. The user clicks Deploy in the console (or calls `POST /api/services/{id}/deploy`). The backend creates a `queued` release and a deployment.
-2. The runner fetches the repository into `repos/<service>` and checks out the commit `ref` resolves to.
+2. The runner prepares `repos/<service>`: it either fetches and checks out the Git ref, or writes the release's snapshotted editor file.
 3. With the release `ready`, the backend points the service at it and creates a new cell for every slot.
 4. For each new cell, the runner clones the runtime template, mounts the checkout at `/srv`, writes the env file, creates the VNET jail, applies rctl and pf, and starts the entrypoint under `daemon(8)`.
 5. The health check passes and the runner reports the cell `running` and ready.
@@ -699,7 +703,7 @@ Changing environment variables follows the same path from step 3, with a release
 
 Status as of November 2026, in the order planned:
 
-1. **Done.** One host: backend, a runner pool with the tiers the operator defines for it, the `runtimes` collection and runtime builds (from a minimal `none` runtime up), git checkouts, build scripts, file-based config injection, the watch endpoint, a release becoming a running jail. Runs on the dev VM (arm64) and on an amd64 host.
+1. **Done.** One host: backend, operator-defined tiers and runtimes, Git and single-file editor sources, build scripts, configuration injection, the watch endpoint, and releases becoming running jails. Runs on arm64 and amd64 hosts.
 2. **Done.** load-balancer: admin-installed Caddy registered by URL, the backend's edge reconciler, certificates (DNS-challenge wildcard, certificate files, or on demand), `tls/ask`.
 3. **Done except member management.** frontend: sign in and sign up, namespaces (create, limits, delete, a read-only member list), services (deploy, cells and scaling, environment variables, volumes, networks), tier groups. Adding, changing and removing members happens in PocketBase at `/_/` for now.
 4. **In progress.** Observability: runners send logs to VictoriaLogs, and the Logs & monitoring tab's Grafana org has a VictoriaLogs datasource and a VictoriaMetrics datasource. The console has no Logs tab of its own.
