@@ -6,6 +6,8 @@ Stored credits are ten-thousandths. The console divides by 10,000, so a stored `
 
 Every five minutes the backend charges the namespaces whose fixed minute is now. That minute is chosen once, from 0, 5, 10, and so on through 55. One namespace might be charged at :15 and another at :50. The charge covers the past hour. VictoriaMetrics returns the average `angelcloud_service_cells` over that hour, one sample a minute, and only for the namespaces due now. The backend subtracts `cells × credits_per_hour`. A namespace is not charged twice in the same UTC hour. A tier priced `0`, a system namespace, and a tick with no `monitoring.datasource_url` are skipped. The query looks backward, so the hour that crosses zero has already been used. A tick the backend misses is not made up. That namespace waits until its minute next hour, and the missed hour is not billed.
 
+An operator can set `charge_credits` on one namespace. That runs the same charge immediately, ignoring its minute and whether this UTC hour was already charged, and the save stores the switch as false. Members cannot set it. A system namespace is still skipped. With no `monitoring.datasource_url`, the save is refused and the switch stays false.
+
 ## Starting and resizing
 
 Creating a service, or raising its tier or cell count, needs the balance to cover one hour of every service that would then be running. The hour is the other running services plus this service's new price (`credits_per_hour` times cell count). A new service with no cell count counts as one.

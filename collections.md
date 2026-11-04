@@ -213,7 +213,7 @@ See [namespaces.md](namespaces.md) for the model.
 |---|---|---|
 | `slug` | text, unique | DNS label of at most 24 characters, with no `--`; reserved slugs refused |
 | `display_name` | text | |
-| `kind` | select | `personal`, `shared`, `system` |
+| `kind` | select | `personal`, `shared`, `system`. A system namespace is for resources the platform runs for itself. Operators set it. It is not billed and has no resource limits. See [namespaces.md](namespaces.md#kinds-of-namespace) |
 | `personal_for` | → users, unique | Set only for personal namespaces |
 | `limit_cpu` | number | This namespace's vCPU limit. `0` uses the platform default, `-1` allows none, above `0` is its own limit. Operators only; ignored when users send it. See [namespaces.md](namespaces.md#limits) |
 | `limit_memory_mb` | number | The same, for memory in MB |
@@ -222,6 +222,7 @@ See [namespaces.md](namespaces.md) for the model.
 | `credits` | number | Balance, in ten-thousandths of a credit (the console shows `600000` as 60.0000). Operators set it. Every five minutes the job subtracts cell-hours, priced by each tier's `credits_per_hour`, from the namespaces due that minute. It can go below zero. Below zero, paid cells stop until the balance is zero or above. Members can read it and cannot change it |
 | `credits_hour` | text, hidden | The UTC hour this namespace was last charged (`2026-11-04T18`). Stops the same hour from being charged twice |
 | `credits_minute` | number, hidden | UTC minute when this namespace is charged. One of 0, 5, 10, ..., 55. Chosen once on create and never changed |
+| `charge_credits` | bool | Operator switch. Setting it charges this namespace now, ignoring its minute and whether this hour was already charged. The save stores it as false again. Members cannot set it |
 | `readers`, `writers`, `admins` | → users (many) | Maintained by a hook from `namespace_members`; used by access rules |
 | `grafana_org_id` | number, hidden | The namespace's Grafana org. Set by the backend on the first Monitoring visit. See [monitoring.md](monitoring.md#tenancy) |
 | `logs_account_id` | number, hidden | VictoriaLogs AccountID for this namespace's logs. Assigned once, on create, and never changed. `0` is unused. ProjectID is always `0` |
