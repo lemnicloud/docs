@@ -353,7 +353,6 @@ A record of one deploy. The code itself lives only in the service's live checkou
 | `certificate_key_encrypted` | text, hidden | Private key, AES-256-GCM with the data directory's `domain-certificate.key` |
 | `certificate_fingerprint` | text | SHA-256 of the uploaded leaf, pinned by the readiness probe |
 | `certificate_issuer`, `certificate_names`, `certificate_expires_at` | text, json, date | Uploaded certificate details shown in the console |
-| `certificate_trust` | select | `public` or `private` (origin or private CA) |
 | `redirect_default` | bool | The service hostname redirects (308) here while this domain is verified. At most one per service |
 
 Users read their namespaces' bindings, but all writes use the custom-domain endpoints. See [custom-domains.md](custom-domains.md).

@@ -22,15 +22,17 @@ Switching methods clears verification. The domain stops routing until the new re
 ## HTTPS certificates
 
 - **Automatic** (default): Caddy obtains and renews a public certificate on demand. DNS must point directly to the edge.
-- **Uploaded**: upload a PEM certificate chain (leaf first, then intermediates) and its unencrypted PEM private key. Any valid certificate works, for example a commercial certificate, an externally managed Let's Encrypt certificate, or a Cloudflare Origin certificate.
+- **Uploaded**: upload a PEM certificate (leaf first, then any intermediates) and its unencrypted PEM private key. It can come from anywhere, for example a commercial CA, an externally managed Let's Encrypt certificate, or a Cloudflare Origin certificate.
 
-The backend checks that the key matches, that the certificate covers the hostname and is valid for server authentication, that every certificate in the chain is within its validity dates, and that each one is signed by the next. A publicly trusted chain must verify against system roots. For an origin or private CA certificate, select **Origin or private CA**. It can be uploaded alone or with its CA chain. These certificates are labeled as not browser-trusted. Uploading a certificate is never proof of ownership: the domain still needs its DNS verification.
+The certificate must cover the domain's hostname, directly or with a wildcard. It may list other names, but no IP addresses. The private key must match the certificate, because Caddy refuses the whole edge config over a mismatched pair. Nothing else is checked: trust, chain and validity dates are up to the user. Uploading a certificate is never proof of ownership: the domain still needs its DNS verification.
 
-The certificate may not list platform hostnames (the services domain or the console host), or any hostname another service has verified. Caddy caches a loaded certificate under every name it lists and cannot keep it off other hostnames, so an overlapping certificate is not loaded and the domain shows **Needs attention**. If another service later verifies a hostname that an uploaded wildcard covers, the upload stops loading until it is replaced with a narrower certificate.
+Caddy serves a loaded certificate for any hostname it lists, unless that hostname has its own policy. So no listed name (DNS names, and the common name, which Caddy also indexes) may cover a platform hostname (the services domain or the console host) or a hostname another service has verified. The upload is refused if it does. The check runs again on every edge update: if another service later verifies a hostname that an uploaded wildcard covers, the upload stops loading and its domain shows **Needs attention** until it is replaced with a narrower certificate. Other names of the same service are allowed.
 
-Uploaded certificates are not renewed. The console shows issuer, covered names and expiry, and warns 30 days before expiry. An expired upload moves the domain to **Needs attention**. **Replace certificate** uploads a new pair. **Switch to automatic HTTPS** deletes the stored pair.
+Each uploaded hostname also gets a TLS connection policy that selects only its own certificate, by a per-domain tag. When a domain is removed or its certificate replaced, Caddy drops the old certificate from memory on the next config load.
 
-Readiness for an uploaded certificate pins its SHA-256 fingerprint: the edge must serve exactly that leaf for the hostname, along with the binding's marker. Public trust is checked only for certificates labeled publicly trusted.
+Uploaded certificates are not renewed. The console shows issuer, name and expiry, and warns from 30 days before expiry. **Replace certificate** uploads a new pair. **Switch to automatic HTTPS** deletes the stored pair.
+
+Readiness for an uploaded certificate pins its SHA-256 fingerprint: the edge must serve exactly that leaf for the hostname, along with the binding's marker. Trust and dates are not checked.
 
 ### Key storage
 
@@ -79,7 +81,7 @@ Pending DNS is checked approximately every five minutes; verified DNS hourly. Fa
 | `POST /api/services/{id}/domains/{domain}/check` | Verified namespace admin | Check the CNAME or TXT record, then return the current binding |
 | `PUT /api/services/{id}/domains/{domain}/verification` | Verified namespace admin | `{ "method": "cname" }` or `{ "method": "txt" }`. Clears verification when the method changes |
 | `PUT /api/services/{id}/domains/{domain}/redirect` | Verified namespace admin | `{ "enabled": true }` redirects the service hostname to this verified domain and turns it off for the service's other domains. `{ "enabled": false }` turns it off |
-| `PUT /api/services/{id}/domains/{domain}/certificate` | Verified namespace admin | Upload `{ "certificate": "<PEM chain>", "private_key": "<PEM>", "allow_private_ca": false }`, at most 128 KiB each |
+| `PUT /api/services/{id}/domains/{domain}/certificate` | Verified namespace admin | Upload `{ "certificate": "<PEM chain>", "private_key": "<PEM>" }`, at most 128 KiB each |
 | `DELETE /api/services/{id}/domains/{domain}/certificate` | Verified namespace admin | Delete the uploaded pair and switch to automatic HTTPS |
 | `DELETE /api/services/{id}/domains/{domain}` | Verified namespace admin | Remove a binding |
 
@@ -87,7 +89,7 @@ The records API does not permit user mutations. Hostnames are normalized to lowe
 
 ## Validation and rollout
 
-Backend tests cover authorization, namespace isolation, hostname normalization, CNAME matching, DNS grace/recovery, stale verification results, renames, target reuse, expiration, removal, mixed TLS policies, HTTPS readiness validation, TXT verification, certificate validation, key encryption, overlapping-certificate refusal, and the rendered uploaded-certificate config. To also validate generated configurations with a local Caddy binary (mixed TLS policies, and an uploaded certificate loaded with its per-hostname selection policy):
+Backend tests cover authorization, namespace isolation, hostname normalization, CNAME matching, DNS grace/recovery, stale verification results, renames, target reuse, expiration, removal, mixed TLS policies, HTTPS readiness validation, TXT verification, certificate name coverage, overlapping-certificate refusal, key encryption, and the rendered uploaded-certificate config. To also validate generated configurations with a local Caddy binary (mixed TLS policies, and an uploaded certificate loaded with its per-hostname selection policy):
 
 ```sh
 ANGEL_CADDY_TEST_BINARY=/absolute/path/to/caddy go test ./internal/platform -run TestDomainCaddyValidation
