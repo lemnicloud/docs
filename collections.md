@@ -143,7 +143,7 @@ A runner pool has tier groups, and a tier group has tiers. Users pick a group, t
 | `public` | bool | Non-public tiers must be granted to a namespace (later) |
 | `sort_order` | number | |
 | `enabled` | bool | |
-| `credits_per_hour` | number | Charged per cell-hour, in millionths of a dollar (`60000` is $0.060000, `60` is $0.000060). `0` is free. Operators only |
+| `credits_per_hour` | number | Charged per cell-hour, in millionths of a dollar (`60000` shows as $0.06, `60` as $0.00006). `0` is free. Operators only |
 
 Users can read enabled tiers they are allowed to use.
 
