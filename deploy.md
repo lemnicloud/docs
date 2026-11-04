@@ -15,6 +15,8 @@ Build on a machine with Go and Node. The host is amd64, so `GOARCH=amd64`. An ar
 
 Copy files in over SSH, then run the playbook on the host as root, from the app directory. Take a backup first, under `data/backup-<UTC time>/` in that app directory.
 
+Each component repository (`backend`, `frontend`, `runner`, `log-ingest`, `load-balancer`) has a Makefile that runs the steps below. `make` builds for the host. `make deploy` builds, copies the files over SSH, backs up under `data/backup-<UTC time>/`, installs the binary and the repository's playbook, and runs the playbook with `sudo`. It needs SSH access with passwordless `sudo` on the host. Override `HOST`, `GOARCH` or `APP` on the command line, for example `make deploy GOARCH=arm64`. The load balancer's `make` builds nothing: its playbook builds Caddy on the host. The runner's first install still needs `join-token` placed by hand.
+
 A backend restart means no new deploys for a few seconds. Services that are already running stay up, because the runner and Caddy keep their last state.
 
 ## Console
