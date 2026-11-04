@@ -143,6 +143,7 @@ A runner pool has tier groups, and a tier group has tiers. Users pick a group, t
 | `public` | bool | Non-public tiers must be granted to a namespace (later) |
 | `sort_order` | number | |
 | `enabled` | bool | |
+| `credits_per_hour` | number | Credits charged per cell-hour. `0` is free. Operators only |
 
 Users can read enabled tiers they are allowed to use.
 
@@ -218,6 +219,7 @@ See [namespaces.md](namespaces.md) for the model.
 | `limit_memory_mb` | number | The same, for memory in MB |
 | `limit_storage_mb` | number | The same, for total volume size in MB |
 | `limit_networks` | number | The same, for how many private networks the namespace may have. The platform default is `namespaces.limit_networks` |
+| `credits` | number | Balance. Operators set it. The hourly job subtracts cell-hours priced by each tier's `credits_per_hour`. It can go below zero. Members can read it and cannot change it |
 | `readers`, `writers`, `admins` | → users (many) | Maintained by a hook from `namespace_members`; used by access rules |
 | `grafana_org_id` | number, hidden | The namespace's Grafana org. Set by the backend on the first Monitoring visit. See [monitoring.md](monitoring.md#tenancy) |
 | `logs_account_id` | number, hidden | VictoriaLogs AccountID for this namespace's logs. Assigned once, on create, and never changed. `0` is unused. ProjectID is always `0` |

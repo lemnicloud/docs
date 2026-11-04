@@ -108,7 +108,7 @@ Why denormalize: checking membership and role through two separate `@collection.
 - **Egress IP:** a namespace can optionally get a static outbound public IP.
 - **Logs:** each namespace has a `logs_account_id`. The runner writes that namespace's lines with VictoriaLogs `AccountID` set to it and `ProjectID` 0, and still records `namespace_id` as a plain field. The namespace's Grafana datasource sends the same headers. Caddy writes all edge access records to one `caddy-access.log`; matched requests carry the namespace's `logs_account_id` together with `namespace_id`, `service_id` and `service_name`. Those lines are labeled `source` `http`. Cell lines are labeled `source` `app`. Console, unknown-host and other edge-level records use `logs_account_id: "0"` without service identity. VictoriaLogs tenant 0 is not read and only holds logs from before tenants.
 - **Metrics:** every series carries `namespace_id`; the backend's metrics proxy forces it with `extra_label`.
-- **Billing:** usage is attributed to namespaces, never to users.
+- **Billing:** usage is attributed to namespaces, never to users. Each tier has `credits_per_hour`, the price of one cell for an hour. At minute 0 the backend asks VictoriaMetrics for the average `angelcloud_service_cells` over the past hour and subtracts `cells × credits_per_hour` from the namespace's `credits`. The same hour is not charged twice. A tier priced `0`, a system namespace, and an hour with no `monitoring.datasource_url` are skipped. The balance can go below zero.
 - **Moving resources:** a service moves by changing its `namespace`. Its cells, environment variables and domains follow. Requires `admin` in both namespaces.
 
 ## Console and CLI
