@@ -230,17 +230,6 @@ See [namespaces.md](namespaces.md) for the model.
 
 Unique on (`namespace`, `user`). Personal namespaces accept only their own user as owner. A shared namespace must keep at least one owner.
 
-### `monitoring_sessions`
-
-Superusers only. One per Monitoring visit. See [monitoring.md](monitoring.md#flow).
-
-| Field | Type | Notes |
-|---|---|---|
-| `token_hash` | text, unique | sha256 (hex) of the `angelcloud_grafana_session` cookie |
-| `user` | → users, cascade | |
-| `namespace` | → namespaces, cascade | |
-| `expires` | date | 12 hours after the visit. Expired sessions are deleted at the next visit |
-
 ## Services and deploys
 
 ### `services` · v0

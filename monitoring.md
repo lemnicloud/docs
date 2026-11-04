@@ -7,7 +7,7 @@ The service page's Logs & monitoring tab shows a Grafana dashboard in an iframe.
 - **Grafana** on `127.0.0.1:4000`, served by Caddy at the monitoring host (for example `angelmonitor.lemniskett.moe`). Operators sign in with OIDC. `[auth.basic]` is on for the backend only (Caddy refuses Basic auth from outside). `[auth.proxy]` trusts `Remote-User` from `127.0.0.1`.
 - **VictoriaMetrics** on `127.0.0.1:8428`, reachable only from the monitoring host.
 - **A reference dashboard** in Grafana's main org (org 1). Its panels pick their datasource through a `datasource` variable and their service through `service_id`.
-- **The backend**, which sets up Grafana per namespace and checks every Grafana request that carries a monitoring session.
+- **The backend**, which sets up Grafana per namespace and validates the PocketBase token on every Grafana request.
 
 ## Tenancy
 
@@ -31,10 +31,10 @@ The org's id is kept in the namespace's `grafana_org_id`. Isolation comes from t
       - **Dashboard.** The backend reads the reference dashboard from org 1 and the copy from the tenant org, drops `id` and `version` from both, and compares the rest. It posts the reference with `overwrite: true` only when the copy is missing or different, so the copy's history grows only when the reference changes.
       - **User.** Created when missing, made a Viewer of the org (or set back to Viewer), and switched to the org.
       Setup runs one at a time, so two first visits don't both create an org.
-   3. stores a session: a random 32-byte token, kept as its sha256, for the user and namespace, for 12 hours. Expired sessions are deleted then.
-   4. answers 303 to `/d/<dashboard uid>/angelcloud-service?orgId=<org>&var-service_id=<service id>&from=now-1h&to=now&timezone=browser&kiosk&_dash.hideLinks&refresh=1m&theme=<theme>`, with `Set-Cookie: angelcloud_grafana_session=<token>; HttpOnly; Secure; Path=/`.
-3. Every following request from the frame carries the cookie. Caddy asks the backend's `GET /api/monitoring/verify` first. It finds the session by the token's hash, checks it hasn't expired, and checks the user still reads the namespace. That's two lookups by index. It answers 200 with `Remote-User: angelcloud-ns-<namespace id>`, or 401 with the cookie cleared, so the next request goes to the normal OIDC login.
-4. Deleting a namespace deletes its sessions (relation cascade). The backend then deletes its Grafana org and user. A failure there is logged and doesn't block the delete.
+   3. copies the PocketBase auth token into the legacy-named `angelcloud_grafana_session` HttpOnly cookie and the namespace id into `angelcloud_grafana_namespace`. The namespace cookie is only context; it is not trusted for authorization.
+   4. answers 303 to `/d/<dashboard uid>/angelcloud-service?orgId=<org>&var-service_id=<service id>&from=now-1h&to=now&timezone=browser&kiosk&_dash.hideLinks&refresh=1m&theme=<theme>`.
+3. Every following request from the frame carries both cookies. Caddy asks the backend's `GET /api/monitoring/verify` first. It validates the PocketBase token, loads the namespace named by the context cookie, and checks the authenticated user still reads it. It answers 200 with `Remote-User: angelcloud-ns-<namespace id>`, or 401 with both cookies cleared, so the next request goes to the normal OIDC login. There is no separate monitoring lifetime; access expires with the PocketBase token.
+4. Deleting a namespace deletes its Grafana org and user. A failure there is logged and doesn't block the delete.
 
 ## Configuration
 
@@ -118,6 +118,6 @@ enabled = true
 
 ## Things to check
 
-- **Cookies in the frame.** `angelcloud_grafana_session` (and Grafana's own session cookie) are set inside an iframe. That works when the console and the monitoring host share a site (both under `lemniskett.moe`). Across sites it needs `SameSite=None`, and Safari blocks it anyway.
+- **Cookies in the frame.** `angelcloud_grafana_session`, `angelcloud_grafana_namespace`, and Grafana's own session cookie are set inside an iframe. That works when the console and the monitoring host share a site (both under `lemniskett.moe`). Across sites it needs `SameSite=None`, and Safari blocks it anyway.
 - **What a Viewer can reach.** A Viewer may query its org's datasources, which includes Grafana's datasource proxy and resource endpoints. Confirm `extra_label` holds on the metrics ones, and protect VictoriaMetrics' admin endpoints (`-deleteAuthKey`, or vmauth in front). The logs datasource adds `AccountID` itself. A viewer cannot point it at another tenant.
 - **The reference dashboard** must pick its datasource only through the `datasource` variable, in panels and in query variables such as `service_id`. A main-org datasource uid written in anywhere else breaks in every tenant org with "Datasource <uid> was not found". Keep each tenant org at exactly one Prometheus datasource, or the variable's fallback may pick the wrong one.
