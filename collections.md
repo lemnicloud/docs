@@ -40,6 +40,7 @@ Hooks: on create, creates the user's personal namespace and owner membership in 
 | `labels` | json | |
 | `last_heartbeat` | date | |
 | `applied_revision` | number | The config revision the runner last applied, from its heartbeat |
+| `repo_usage` | json | `zfs used` in bytes of `repos/<namespace>` on this runner, keyed by namespace id, plus a checkout still at the old `repos/<service>` path. Sent with the heartbeat. Ignored by the config revision |
 | `wg_public_key`, `wg_endpoint`, `node_address` | text | Later, with WireGuard |
 
 ### `edges` · v0
@@ -92,6 +93,7 @@ The keys the backend reads, all with scope `global`. Values are JSON: a string, 
 | `namespaces.limit_memory_mb` | whole number of MB | Default memory limit | No limit |
 | `namespaces.limit_storage_mb` | whole number of MB | Default total volume size | No limit |
 | `namespaces.limit_networks` | whole number | Default number of private networks a namespace may have | No limit |
+| `namespaces.limit_repo_mb` | whole number of MB | Default cap on a namespace's repository datasets (`repos/<namespace>`) | No cap |
 | `monitoring.grafana_url`, `monitoring.grafana_user`, `monitoring.grafana_password`, `monitoring.datasource_url`, `monitoring.dashboard_uid` | strings | Grafana's admin API and what each namespace's org gets. See [monitoring.md](monitoring.md#configuration) | No monitoring |
 | `monitoring.public_url` | string, for example `"https://angelmonitor.lemniskett.moe"` | The monitoring host. Shows the console's Logs & monitoring tab | No tab |
 | `logs.victorialogs_url` | HTTP(S) base URL, for example `"http://127.0.0.1:9428"` | Runner ingestion and the Grafana VictoriaLogs datasource. Query strings, fragments, credentials and runner scopes are rejected | No service log storage |
@@ -219,6 +221,7 @@ See [namespaces.md](namespaces.md) for the model.
 | `limit_memory_mb` | number | The same, for memory in MB |
 | `limit_storage_mb` | number | The same, for total volume size in MB |
 | `limit_networks` | number | The same, for how many private networks the namespace may have. The platform default is `namespaces.limit_networks` |
+| `repo_quota_mb` | number | Cap on this namespace's repository datasets, in MB. `0` uses `namespaces.limit_repo_mb`, `-1` allows none, above `0` is its own cap. The runner sets it as the ZFS `quota` of `repos/<namespace>`. Operators only |
 | `credits` | number | Balance, in millionths of a dollar (Settings shows `60000000` as $60.000000 and `60` as $0.000060, the top bar rounds to $60.00 and $0.00). `0` is an empty balance. A negative number is debt, not a sentinel. Operators set it. Every five minutes the job subtracts cell-hours, priced by each tier's `credits_per_hour`, from the namespaces due that minute. Below zero, paid cells stop until the balance is zero or above. Members can read it and cannot change it |
 | `credits_hour` | text, hidden | The UTC hour this namespace was last charged (`2026-11-04T18`). Stops the same hour from being charged twice |
 | `credits_minute` | number, hidden | UTC minute when this namespace is charged. One of 0, 5, 10, ..., 55. Chosen once on create and never changed |
@@ -304,7 +307,7 @@ A service's environment variables. Readable by the namespace; written only throu
 
 ### `releases` · v0
 
-A record of one deploy. Git contents live in the service's checkout (`zroot/angelcloud/repos/<service>`); an editor release keeps its single-file source snapshot so the runner can materialize it and the console can compare the active release with edits.
+A record of one deploy. Git contents live in that release's checkout (`zroot/angelcloud/repos/<namespace>/<service>/<release>`). An editor release keeps its single-file source snapshot so the runner can materialize it and the console can compare the active release with edits. An environment release has no checkout of its own.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -323,6 +326,8 @@ A record of one deploy. Git contents live in the service's checkout (`zroot/ange
 | `runner` | → runners | The runner that checked it out |
 | `error` | text | |
 | `checked_out_at` | date | |
+| `tree` | text | The release whose checkout dataset cells of this release mount. A deploy release points at itself. An environment release points at the release it was copied from |
+| `dataset` | select | `keep` (the runner holds this release's dataset), `drop` (destroy it), `gone` (destroyed), `none` (this release has no dataset of its own). Written by the backend |
 
 ### `deployments` · v0
 

@@ -154,7 +154,7 @@ Logs and metrics never go into PocketBase's SQLite. Back up the database with Li
 
 ## Deploying source
 
-Services are deployed from Git or the console's single-file editor, not from container images. Both become a working source tree in a ZFS dataset on the runner. An editor release snapshots its filename and contents, replaces the non-volume files in that tree, and uses a SHA-256 content identifier as its commit. Every cell mounts the live tree read-only at `/srv`.
+Services are deployed from Git or the console's single-file editor, not from container images. Both become a working source tree in a ZFS dataset on the runner, one dataset per release. An editor release snapshots its filename and contents into that dataset and uses a SHA-256 content identifier as its commit. Every cell of a release mounts that release's tree read-only at `/srv`. A new checkout writes a new dataset, so cells still running the previous release keep the files they started with.
 
 **A service can have a build script** (`services.build_script`), run after its Git checkout or editor file is prepared in a throwaway jail of its runtime (see [Builds](#builds)). Without one, the source tree must already contain what the entrypoint runs.
 
@@ -251,20 +251,19 @@ On the dev VM, `node24` is 357 MB (npm pulls in Python for node-gyp).
 
 ```
 release queued
-  → runner (on the host), source tree repos/<service>:
-      Git: fetch, resolve ref, checkout --force, clean (excluding volume paths)
-      editor: preserve volume paths, replace the rest with the snapshotted file,
-              identify it by SHA-256(filename + contents)
+  → runner (on the host), source tree repos/<namespace>/<service>/<release>:
+      Git: fetch into repos/<namespace>/<service>/git, checkout --force, clean (excluding volume paths)
+      editor: write the snapshotted file, identify it by SHA-256(filename + contents)
       with a build script: release = building, run it in a build jail (see Builds)
       release = ready
-    failure (unreachable repository, bad token, unknown ref, a failing build): release = failed,
-      with a plain-language reason; the full error goes to the runner's log
-  → new cells on that runner roll in, slot by slot
+    failure (unreachable repository, bad token, unknown ref, a failing build): the new dataset is destroyed, release = failed,
+      with a plain-language reason. The full error goes to the runner's log
+  → new cells on that runner roll in, slot by slot, mounting that release's dataset
 ```
 
-- **`/srv` is the live source tree.** Every cell mounts `repos/<service>` read-only at `/srv` with nullfs. For Git sources, metadata lives separately in `gitdirs/<service>` and the runner runs Git with hooks and fsmonitor disabled. For editor sources, the runner replaces every non-volume top-level entry with the release's snapshotted file. `root_dir` is relative to this tree.
-- **A deploy changes the files under running cells.** A process already running keeps the binary it started with (git replaces files rather than rewriting them, so the old inode lives on until the process exits), and the new cells that follow the checkout run the new code. An old cell whose process crashes and restarts before it is replaced picks up the new code early.
-- **No rollback yet.** The shared live source tree is not versioned. To go back, users restore the previous Git revision or editor contents and deploy again.
+- **`/srv` is that release's source tree.** Cells of one release mount `repos/<namespace>/<service>/<release>` read-only at `/srv` with nullfs. An environment release has no dataset of its own. Its cells mount the release it was copied from (`releases.tree`). For Git sources, metadata lives in `repos/<namespace>/<service>/git` and the runner runs Git with hooks and fsmonitor disabled. `root_dir` is relative to this tree.
+- **A deploy does not change the files under running cells.** Those cells keep mounting the previous release's dataset until the rollout replaces them. A cell that crashes and restarts comes back on its own release's tree.
+- **No rollback control yet.** The previous dataset is destroyed once nothing mounts it and it is not the service's current tree. To go back, users restore the previous Git revision or editor contents and deploy again.
 - **The binary must match the pool.** A statically linked binary only runs on the architecture it was built for, so a service's tier (and so its pool) decides which binary its repository must contain.
 - **Code and runtime are separate datasets.** Moving a service to a new runtime version only rolls its cells; nothing is checked out again.
 - **Git runs on the host, not in the jail,** so credentials never enter tenant jails and runtimes don't need git installed. Later deploys are an incremental `git fetch`.
@@ -282,7 +281,7 @@ An **application** is a runtime marked `application`: ready-to-use software such
 - **`private`:** whether that port is private. A private service is reachable only from its network, at `<service>.<network>.internal`, and never gets a public URL or an edge route. Only applications can run private services. Otherwise a port means a public web service, as for any service.
 - **`required_mount_path`:** the directory under `/srv` where the application's volume is mounted, for example `data`. When it is set, the console fills that path in and leaves it disabled, and the API refuses any other path. Empty means the user chooses.
 
-An application service has **no repository**: no checkout, no build, no ref. Its `/srv` is an empty dataset, there for its volumes, and a deploy creates a release that's ready at once and rolls the cells. Its data belongs in a volume; the application's command decides where (PostgreSQL's below uses `/srv/data`).
+An application service has **no repository**: no checkout, no build, no ref. Its `/srv` is the empty dataset `repos/<namespace>/<service>`, there for its volumes, and a deploy creates a release that's ready at once and rolls the cells. Its data belongs in a volume. The application's command decides where (PostgreSQL's below uses `/srv/data`).
 
 Cells get their own System V IPC namespace (`sysvshm`, `sysvsem` and `sysvmsg` set to `new`), since PostgreSQL keeps a small System V shared memory segment even with mmap'd shared buffers. Each jail's IPC objects are invisible to every other jail and to the host.
 
@@ -299,7 +298,7 @@ A service's **build script** (`npm ci && npm run build`, a compiler, anything) r
 - **Results:** success makes the release `ready` and the cells roll as usual. A failure (or timeout) fails the release and the deployment with the exit status; the cells keep running the previous release. The jail, its clone and its files are always removed.
 - **Not blocking:** builds run in the background, one at a time per service (they share its checkout); other services keep deploying. A build cut off by a runner restart is cleaned up and run again.
 - **Not rebuilt for environment changes:** a new release for changed variables reuses the commit and its build output, as on Heroku.
-- **Known limits:** the build writes into the live checkout that running cells also see, as checkouts already do; per-release checkouts would fix both. Later: build caches, and a runtime split into a slim template plus a toolchain mounted only into build jails.
+- **Known limits:** later, build caches, and a runtime split into a slim template plus a toolchain mounted only into build jails.
 
 ## Runner pools and tiers
 
@@ -489,11 +488,11 @@ c<cell>g<n> {                                       # jail name: cell ID plus st
 
 Everything else is a small set of commands: `zfs clone/snapshot/destroy/set`, `ifconfig epair create`, `jail -f <file> -c/-r`, `rctl -a`, and `pfctl -a angel/<jail> -f -`. All of it sits behind the driver interface, with a fake driver for tests. `runner/spike/` has working shell versions of every step.
 
-**Read-only root.** A jail's root is a clone of its runtime template with `readonly=on`, and its `/srv` is the service's live source tree, mounted read-only with nullfs (see [Storage](#storage)). Writable places inside the jail are only mounts from the host:
+**Read-only root.** A jail's root is a clone of its runtime template with `readonly=on`, and its `/srv` is that cell's release tree, mounted read-only with nullfs (see [Storage](#storage)). Writable places inside the jail are only mounts from the host:
 
 | Path in jail | Source on host | Mode | For |
 |---|---|---|---|
-| `/srv` | `repos/<service>` | ro | The service's Git checkout or editor source, shared by its cells |
+| `/srv` | `repos/<namespace>/<service>/<release>` | ro | That cell's release. An application mounts the empty `repos/<namespace>/<service>` |
 | `/srv/<path>` | the volume's dataset | rw, owned by `svc` | Service data |
 | `/var/run` | `/var/run/angel/<cell>` (tmpfs) | rw, searchable by the service user; regular files root-only | Start/stop scripts, the env file, linker hints, `daemon(8)` pid files, and the mode `0666` `/var/run/log` socket |
 
@@ -526,21 +525,25 @@ Everything a runner stores lives in ZFS under one prefix, **`zroot/angelcloud`**
 ```
 zroot/angelcloud                                   compression=zstd, atime=off, setuid=off (inherited)
 ├── templates/<runtime>/v<n>@ready                 runtime versions: the jail root userland, read-only
-├── repos/<service>                                live git checkout of the service's repository, written by the runner on the host,
-│                                                  nullfs-mounted read-only at /srv in every cell of the service
+├── repos/<namespace>                              quota is the namespace's repository cap (namespaces.repo_quota_mb)
+│   └── <service>
+│       ├── git                                    git object store, not mounted in any cell
+│       └── <release>                              that release's tree, nullfs-mounted read-only at /srv
 ├── jails/<cell>-g<n>                              clone of templates/<runtime>/v<n>@ready, readonly=on: a cell's jail root (one per start)
 └── volumes/<namespace>/<volume>                   a volume, mounted read-write at /srv/<path>
 ```
 
-- **Jails cost nothing to create.** A jail's root is a clone, so it takes no space until something writes, and nothing can write because it is read-only. Its `/srv` is a nullfs mount of the shared checkout, not a copy.
+A checkout from before this layout is still `repos/<service>`, with its git metadata in `gitdirs/<service>`. Cells keep mounting it until that service's next deploy. The runner then moves the git metadata under `repos/<namespace>/<service>/git` and removes the old checkout once no jail mounts it.
+
+- **Jails cost nothing to create.** A jail's root is a clone, so it takes no space until something writes, and nothing can write because it is read-only. Its `/srv` is a nullfs mount of one release's checkout, not a copy.
 - **Who writes what:** the runner writes `templates` and `repos`. Services only ever write their `volumes`.
-- **Limits:** not yet for source datasets: `repos` has no quota, so a large Git repository or build output could fill the pool. A platform-set `refquota` is planned. Editor input itself is capped at 512 KB.
+- **Repository cap:** `zfs quota` on `repos/<namespace>` counts that dataset and every checkout under it. `namespaces.repo_quota_mb` sets it. `0` uses `namespaces.limit_repo_mb`. `-1` allows none. A positive number is that namespace's cap in MB. Unset in both places means no cap (`quota=none`). A system namespace has none. `used` on the namespace dataset is what `angelcloud_repo_used_bytes` reports for this runner. Editor input itself is capped at 512 KB.
 - **Volumes:** each volume's `refquota` is its size, and nothing is reserved up front (thin provisioning). See [Volumes](#volumes).
 - **Open decisions for volumes:** per-volume `recordsize`; native encryption per namespace with the key held by the backend; snapshot schedule and user-facing restores; and whether deleted volumes wait out a grace period before being destroyed.
 
 ## Volumes
 
-**The jail root is mounted read-only**, and so is `/srv`, the service's live source tree. A service can only write to its volumes. A **volume** is persistent storage attached at a path inside that tree (for example `uploads` → `/srv/uploads`) and can outlive the service.
+**The jail root is mounted read-only**, and so is `/srv`, that cell's release tree. A service can only write to its volumes. A **volume** is persistent storage attached at a path inside that tree (for example `uploads` → `/srv/uploads`) and can outlive the service.
 
 - **Storage:** a ZFS dataset `zroot/angelcloud/volumes/<namespace>/<volume>` on one runner, owned by `svc`, with `exec=off` and `setuid=off` (files written at run time are data, never programs). The cell's nullfs mount of it says `noexec,nosuid` again: a nullfs mount doesn't inherit the dataset's `exec=off`, and on the dev VM a script in a volume still ran until it did. It is **thinly provisioned**: the size is a `refquota`, a cap, and space is used as data is written, so sizes can add up to more than the disk (overselling, like CPU and memory).
 - **Placement:** a volume belongs to a runner pool and is placed on one of its runners when it's created (the fresh runner with the fewest volumes). It never moves. A service with volumes always runs on their runner, so all of a service's volumes share one.
@@ -661,7 +664,8 @@ each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
 | `angelcloud_cell_memory_bytes` | gauge | rctl `memoryuse`, the counter the tier's memory cap uses |
 | `angelcloud_cell_disk_read_bytes_total` | counter | ZFS kstat `nread`, one series per dataset the cell has to itself: its jail root (`dataset="root"`) and each of its volumes (`dataset="volume"`, `volume_id`) |
 | `angelcloud_cell_disk_write_bytes_total` | counter | ZFS kstat `nwritten`, same datasets. In practice only volumes grow: the root is read-only |
-| `angelcloud_service_repo_read_bytes_total` | counter | ZFS kstat `nread` of the service's checkout, shared by its cells |
+| `angelcloud_repo_used_bytes` | gauge | `zfs used` of `repos/<namespace>`, labeled `namespace_id`. One runner's share |
+| `angelcloud_repo_quota_bytes` | gauge | `zfs quota` of that dataset. Left out when the value is 0, because ZFS reports `quota=none` as 0 |
 | `angelcloud_cell_network_receive_bytes_total` | counter | the cell's epair, with `iface` set to `platform` or `private` |
 | `angelcloud_cell_network_transmit_bytes_total` | counter | same |
 | `angelcloud_volume_used_bytes` | gauge | `zfs used` |
@@ -669,8 +673,8 @@ each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
 | `angelcloud_log_queue_entries`, `angelcloud_log_queue_bytes` | gauge | in-memory VictoriaLogs delivery queue |
 | `angelcloud_log_entries_dropped_total`, `angelcloud_log_entries_truncated_total`, `angelcloud_log_delivery_errors_total` | counter | best-effort log delivery health |
 
-- **Labels:** cells carry `namespace_id`, `service_id`, `service`, `cell_id` and `slot`. Services carry the first three. Volumes carry `namespace_id`, `service_id` (the attached service, `(none)` when detached, from the watch feed's `volumes[].service_id`) and `volume_id`. Attaching or detaching changes the label, so the volume continues in a new series. Build jails aren't reported.
-- **No commands on a scrape for cells.** Jail usage is the `rctl_get_racct` system call (what `rctl -u` uses), one per cell. Network bytes are one read of the kernel's interface list (`NET_RT_IFLIST`, what `netstat -ib` uses). Disk IO is one `__sysctlbyname` call per counter. Volume space is one `zfs get` per scrape.
+- **Labels:** cells carry `namespace_id`, `service_id`, `service`, `cell_id` and `slot`. Repository gauges carry `namespace_id`. Volumes carry `namespace_id`, `service_id` (the attached service, `(none)` when detached, from the watch feed's `volumes[].service_id`) and `volume_id`. Attaching or detaching changes the label, so the volume continues in a new series. Build jails aren't reported.
+- **No commands on a scrape for cells.** Jail usage is the `rctl_get_racct` system call (what `rctl -u` uses), one per cell. Network bytes are one read of the kernel's interface list (`NET_RT_IFLIST`, what `netstat -ib` uses). Disk IO is one `__sysctlbyname` call per counter. Volume space and repository space are one `zfs get` each per scrape.
 - **Network bytes** are read on the host side of each epair and swapped to the cell's point of view.
 - **Scrapes never wait for a reconcile.** Each reconcile saves the cells and volumes it ended with, and a scrape reports on those. A cell whose jail died since then reads as zero until the next pass restarts it.
 - **Not yet:** checkout durations, and the endpoint vmagent would use to discover services' own `/metrics`.
@@ -693,7 +697,7 @@ each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
 ## Deploy flow
 
 1. The user clicks Deploy in the console (or calls `POST /api/services/{id}/deploy`). The backend creates a `queued` release and a deployment.
-2. The runner prepares `repos/<service>`: it either fetches and checks out the Git ref, or writes the release's snapshotted editor file.
+2. The runner prepares `repos/<namespace>/<service>/<release>`: it either fetches and checks out the Git ref, or writes the release's snapshotted editor file. Cells already running keep the previous release's dataset.
 3. With the release `ready`, the backend points the service at it and creates a new cell for every slot.
 4. For each new cell, the runner clones the runtime template, mounts the checkout at `/srv`, writes the env file, creates the VNET jail, applies rctl and pf, and starts the entrypoint under `daemon(8)`.
 5. The health check passes and the runner reports the cell `running` and ready.

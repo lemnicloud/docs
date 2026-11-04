@@ -63,13 +63,14 @@ A namespace's limits cap what it can be allocated, never what it actually uses a
 | `memory_mb` | Tier memory × cells, over the same services |
 | `storage_mb` | The sizes of its volumes (not deleted ones). Volumes are thin, so this is how much may be written, not how much has been |
 | `networks` | How many private networks the namespace has |
+| `repo_quota_mb` | The ZFS quota of `repos/<namespace>`, in MB. `used.repo_mb` is the measured `zfs used` of those datasets, summed across runners that are not dead and rounded up to the next MB |
 
 Stopped services and builds don't count. A private network counts as soon as it exists.
 
-- **Where they come from:** operators set one default for every namespace, personal and shared alike, in `platform_config` (scope `global`), one key per limit with a plain number as its value: `namespaces.limit_cpu` (vCPU, for example `2`), `namespaces.limit_memory_mb` (for example `4096`), `namespaces.limit_storage_mb` (for example `10240`) and `namespaces.limit_networks` (private networks, for example `1`). A key that isn't set is no default limit. `0` is a limit of none. Anything that isn't a number of 0 or more (or a whole number, for memory, storage and networks) is refused. A namespace's own fields `limit_cpu`, `limit_memory_mb`, `limit_storage_mb` and `limit_networks` override the default one by one. `0` uses the default, `-1` allows none, and anything above `0` is that namespace's limit. A limit set in neither place is no limit. System namespaces have none.
+- **Where they come from:** operators set one default for every namespace, personal and shared alike, in `platform_config` (scope `global`), one key per limit with a plain number as its value: `namespaces.limit_cpu` (vCPU, for example `2`), `namespaces.limit_memory_mb` (for example `4096`), `namespaces.limit_storage_mb` (for example `10240`), `namespaces.limit_networks` (private networks, for example `1`) and `namespaces.limit_repo_mb` (repository cap in MB, for example `10240`). A key that isn't set is no default limit. `0` is a limit of none. Anything that isn't a number of 0 or more (or a whole number, for memory, storage, networks and the repository cap) is refused. A namespace's own fields `limit_cpu`, `limit_memory_mb`, `limit_storage_mb`, `limit_networks` and `repo_quota_mb` override the default one by one. `0` uses the default, `-1` allows none, and anything above `0` is that namespace's limit. A limit set in neither place is no limit. System namespaces have none.
 - **Who sets them:** operators only, in PocketBase at `/_/`. The backend ignores the limit fields in a user's create or update, so members can read their limits but not change them.
 - **When they're checked:** only on a change that adds to the namespace's allocation: creating a service, adding cells, a bigger tier, starting a stopped service, creating a volume, growing one, or creating a private network. The change is refused when the namespace's total would go over a limit. Anything that doesn't add (an unchanged save, a release switch, scaling down, an env change, deleting a network) always goes through, so lowering a limit never breaks what's already running. The namespace just can't grow until it's back under.
-- **Seeing them:** `GET /api/namespaces/{id}/usage` returns `{"limits": {...}, "used": {"cpu", "memory_mb", "storage_mb", "networks", "credits_per_hour"}}` to the namespace's members. `credits_per_hour` is what the services that should be running cost an hour at their tiers' current rates, so the console can show the spend and how long the balance lasts. The hourly charge itself uses the measured cells, not this number.
+- **Seeing them:** `GET /api/namespaces/{id}/usage` returns `{"limits": {...}, "used": {"cpu", "memory_mb", "storage_mb", "networks", "credits_per_hour", "repo_mb"}}` to the namespace's members. `credits_per_hour` is what the services that should be running cost an hour at their tiers' current rates, so the console can show the spend and how long the balance lasts. The hourly charge itself uses the measured cells, not this number.
 
 ## Data model
 
@@ -84,7 +85,7 @@ users ──< namespace_members >── namespaces ──< services ──< rele
 
 | Collection | Fields |
 |---|---|
-| `namespaces` | `slug`, `display_name`, `kind` (`personal` / `shared` / `system`), `personal_for` (unique relation to `users`, set only for personal), `limit_cpu`, `limit_memory_mb`, `limit_storage_mb`, `limit_networks` (see [Limits](#limits)), plus denormalized `readers`, `writers`, `admins` (multi-relations to `users`) |
+| `namespaces` | `slug`, `display_name`, `kind` (`personal` / `shared` / `system`), `personal_for` (unique relation to `users`, set only for personal), `limit_cpu`, `limit_memory_mb`, `limit_storage_mb`, `limit_networks`, `repo_quota_mb` (see [Limits](#limits)), plus denormalized `readers`, `writers`, `admins` (multi-relations to `users`) |
 | `namespace_members` | `namespace`, `user`, `role`; unique on (`namespace`, `user`) |
 | every resource | required `namespace` relation; no relation to `users` |
 
