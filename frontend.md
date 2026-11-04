@@ -31,7 +31,8 @@ frontend/
     main.tsx                      providers (theme, query, tooltips, toasts) and routes
     components/ui/                shadcn components, as generated (update with the CLI, don't hand-edit)
     components/app-sidebar.tsx    sidebar: namespace switcher, navigation, footer links
-    components/site-header.tsx    top bar: sidebar toggle, breadcrumbs, account menu
+    components/site-header.tsx    top bar: sidebar toggle, breadcrumbs, credit balance, account menu
+    components/credits.tsx        credit balance, hourly spend and runway
     components/service-controls.tsx  tier group picker, tier slider, cell stepper, runtime picker, env editor
     components/status.tsx         service, cell and deployment status (dot + label)
     components/logo.tsx           the pixel mark (keep in step with landing.html and the favicon)
@@ -50,7 +51,7 @@ frontend/
   - **Namespace switcher** at the top: a dropdown of the user's namespaces (personal and shared) with "Create namespace", hidden when `GET /api/platform/info` says `namespace_creation` is off for this user.
   - **Navigation** for the current namespace: Services, Activity, Members, Settings.
   - **Verification notice** under the header while the user's account isn't verified: they can look around, and creating or deploying waits for an administrator. While it shows, the console re-reads the account every 30 seconds, so it goes away on its own once an operator verifies them. Refused writes show the backend's message in a toast.
-- **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the **account menu**: an avatar that opens a popover with the handle and email, the personal namespace, a theme submenu (light, dark, system) that opens beside it, and sign out.
+- **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the namespace's **credit balance** and the **account menu**. The balance shows on every page of a namespace, with two decimals like money ("1,204.50 credits"). It turns amber when it would run out within 24 hours at the current rate and red below zero. Its tooltip gives the hourly spend and how long the balance lasts, and it links to Settings. The balance and the rate are re-read every minute. The account menu is an avatar that opens a popover with the handle and email, the personal namespace, a theme submenu (light, dark, system) that opens beside it, and sign out.
 - **Width:** console pages use the full width beside the sidebar, with the page padding. Flex panels may shrink to the viewport instead of inheriting the minimum width of wide content. On a narrow screen, long repository names truncate, long domains wrap, and the service tab bar scrolls inside its own row so the document never scrolls sideways. Service content uses 16px side padding on a phone and 24px from the `sm` breakpoint. The landing page keeps its centered column.
 
 ## Landing
@@ -73,12 +74,12 @@ URLs carry the namespace (see [namespaces.md](namespaces.md#console-and-cli)). T
 |---|---|
 | `/app/` | Redirect to the personal namespace |
 | `/app/login` | Sign in and sign up (tabs), with a brand panel. A new account starts unverified; see the verification notice below |
-| `/app/ns/{ns}` | Services overview: the namespace credit balance, search, and service cards |
+| `/app/ns/{ns}` | Services overview: search and service cards |
 | `/app/ns/{ns}/new` | New service flow |
 | `/app/ns/{ns}/services/{service}` | Service: Overview, Deployments, Environment, Settings tabs |
 | `/app/ns/{ns}/activity` | Every deploy and env change in the namespace |
 | `/app/ns/{ns}/members` | Members and roles |
-| `/app/ns/{ns}/settings` | Namespace details, including its credit balance, and a **Limits** card: CPU, memory, volume space and private networks against each limit (a bar per limit, or "No limit"). For owners of a shared namespace, a **Delete namespace** card: it lists what's still in the namespace (services, volumes) with links, keeps Delete disabled until those are gone, and asks for the slug to confirm |
+| `/app/ns/{ns}/settings` | Sections with the heading on the left and a card on the right (stacked on narrow screens). **Billing:** the balance in large type, the spend per hour and per day of what is running now, how long the balance lasts, and a warning when it is low or below zero. **General:** name, slug and ID (each copyable), kind, and when it was created. **Limits:** CPU, memory, volume space and private networks against each limit (a bar per limit, or "No limit"), two per row. **Danger zone**, for owners of a shared namespace: a **Delete namespace** card that lists what's still in the namespace (services, volumes) with links, keeps Delete disabled until those are gone, and asks for the slug to confirm |
 
 ## Screens
 
