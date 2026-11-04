@@ -143,7 +143,7 @@ A runner pool has tier groups, and a tier group has tiers. Users pick a group, t
 | `public` | bool | Non-public tiers must be granted to a namespace (later) |
 | `sort_order` | number | |
 | `enabled` | bool | |
-| `credits_per_hour` | number | Charged per cell-hour, in millionths of a dollar (`60000` is $0.06, `60` is $0.00006). `0` is free. Operators only |
+| `credits_per_hour` | number | Charged per cell-hour, in millionths of a dollar (`60000` is $0.060000, `60` is $0.000060). `0` is free. Operators only |
 
 Users can read enabled tiers they are allowed to use.
 
@@ -219,7 +219,7 @@ See [namespaces.md](namespaces.md) for the model.
 | `limit_memory_mb` | number | The same, for memory in MB |
 | `limit_storage_mb` | number | The same, for total volume size in MB |
 | `limit_networks` | number | The same, for how many private networks the namespace may have. The platform default is `namespaces.limit_networks` |
-| `credits` | number | Balance, in millionths of a dollar (Settings shows `60000000` as $60 and `60` as $0.00006, the top bar rounds to $60.00 and $0.00). `0` is an empty balance. A negative number is debt, not a sentinel. Operators set it. Every five minutes the job subtracts cell-hours, priced by each tier's `credits_per_hour`, from the namespaces due that minute. Below zero, paid cells stop until the balance is zero or above. Members can read it and cannot change it |
+| `credits` | number | Balance, in millionths of a dollar (Settings shows `60000000` as $60.000000 and `60` as $0.000060, the top bar rounds to $60.00 and $0.00). `0` is an empty balance. A negative number is debt, not a sentinel. Operators set it. Every five minutes the job subtracts cell-hours, priced by each tier's `credits_per_hour`, from the namespaces due that minute. Below zero, paid cells stop until the balance is zero or above. Members can read it and cannot change it |
 | `credits_hour` | text, hidden | The UTC hour this namespace was last charged (`2026-11-04T18`). Stops the same hour from being charged twice |
 | `credits_minute` | number, hidden | UTC minute when this namespace is charged. One of 0, 5, 10, ..., 55. Chosen once on create and never changed |
 | `charge_credits` | bool | Operator switch. Setting it charges this namespace now, ignoring its minute and whether this hour was already charged. The save stores it as false again. Members cannot set it |
