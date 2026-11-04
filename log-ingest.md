@@ -12,7 +12,7 @@ Cell stdout and stderr do not go through it. The runner still pushes those, one 
 - The source checkpoint moves only after the line is in the local queue and that write has been `fsync`ed.
 - Delivery is at least once. A retried request can duplicate a line that VictoriaLogs already stored.
 - The queue has a maximum size. Past that, reading waits. Records are not dropped to make room.
-- The original object is kept, including nested headers. `_time` is added from `ts` as UTC RFC3339Nano. `ts` is left in place.
+- The original object is kept, including nested `tls` and the other request fields. The top-level `msg` is replaced with the request line (`GET /path HTTP/2.0 200 14ms 27244B 182.253.127.171`), because Caddy's own message is the constant `handled request` and that is what VictoriaLogs shows as `_msg`. The host is not included. The path is Caddy's `uri`, including the query string. Each name in `request.headers` and `resp_headers` becomes one string. A repeated name is joined with a newline instead of staying a JSON array. `_time` is added from `ts` as UTC RFC3339Nano. `ts` is left in place.
 
 The program, the example config, the FreeBSD rc script, and the failure table are in `log-ingest/README.md`.
 
