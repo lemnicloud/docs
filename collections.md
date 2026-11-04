@@ -193,7 +193,6 @@ Users can read enabled runtimes. `display_name`, `description`, `icon`, `sort_or
 | `packages` | json | Exact installed versions |
 | `size_bytes` | number | |
 | `audit` | json | `pkg audit` result |
-| `build_log` | text | A one-line failure reason. The command output is in VictoriaLogs account 0, with `source` `build` |
 | `built_by` | → runners | |
 | `built_at` | date | |
 
@@ -308,7 +307,6 @@ A record of one deploy. The code itself lives only in the service's live checkou
 | `runtime_version` | → runtime_versions | Pinned |
 | `entrypoint`, `port` | text / number | As they were at deploy time |
 | `build_script` | text | The service's build script at deploy time (copied to environment-only releases) |
-| `build_log` | text | Empty for new builds. Older rows may still hold the last 64 KB. New output is in the namespace's VictoriaLogs tenant, `source` `build` |
 | `env_version` | number | The set of variables this release runs with |
 | `reason` | select | `deploy` (new code) or `env` (same commit, new variables) |
 | `status` | select | `queued`, `checking_out`, `building`, `ready`, `failed` |
