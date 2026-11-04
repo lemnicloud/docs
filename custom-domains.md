@@ -42,6 +42,14 @@ Statuses are **Waiting for DNS**, **Configuring HTTPS**, **Ready**, and **Needs 
 
 A service can have up to 20 bindings. A newly added, never-verified binding expires after seven days. A previously verified binding remains assigned until explicitly removed, including after DNS failures or service renames.
 
+## Redirect the service hostname
+
+A verified domain has the option **Redirect the service hostname to this domain**. It is off by default. When a verified admin turns it on, the edge answers every request to the default service hostname with a `308 Permanent Redirect` to `https://<custom domain>` plus the original path and query. The redirect applies on ports 80 and 443. The service's other custom domains keep serving the application.
+
+Only one domain per service can be the redirect target. Turning it on for one domain turns it off for the others. The domain must be verified when the option is turned on. If the domain later loses verification (for example after the 24-hour DNS grace period), the edge stops redirecting and the service hostname serves the application again until the domain verifies. Removing the domain removes the redirect.
+
+Browsers cache permanent redirects. Turning the option off takes effect on the edge at once, but visitors who already followed the redirect may keep going to the custom domain until their cache expires.
+
 ## Edge setup
 
 The current implementation assumes the existing single-host topology: the backend and Caddy share a host, Caddy listens on 443, and the public DNS points directly to that edge. With automatic HTTPS, customer DNS needs to reach the edge on ports 80 and 443 for ACME validation. A domain with an uploaded certificate can sit behind a proxy instead. No customer DNS-provider credentials are required.
@@ -70,6 +78,7 @@ Pending DNS is checked approximately every five minutes; verified DNS hourly. Fa
 | `POST /api/services/{id}/domains` | Verified namespace admin | Add `{ "hostname": "app.example.com" }` |
 | `POST /api/services/{id}/domains/{domain}/check` | Verified namespace admin | Check the CNAME or TXT record, then return the current binding |
 | `PUT /api/services/{id}/domains/{domain}/verification` | Verified namespace admin | `{ "method": "cname" }` or `{ "method": "txt" }`. Clears verification when the method changes |
+| `PUT /api/services/{id}/domains/{domain}/redirect` | Verified namespace admin | `{ "enabled": true }` redirects the service hostname to this verified domain and turns it off for the service's other domains. `{ "enabled": false }` turns it off |
 | `PUT /api/services/{id}/domains/{domain}/certificate` | Verified namespace admin | Upload `{ "certificate": "<PEM chain>", "private_key": "<PEM>", "allow_private_ca": false }`, at most 128 KiB each |
 | `DELETE /api/services/{id}/domains/{domain}/certificate` | Verified namespace admin | Delete the uploaded pair and switch to automatic HTTPS |
 | `DELETE /api/services/{id}/domains/{domain}` | Verified namespace admin | Remove a binding |
