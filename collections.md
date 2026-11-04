@@ -40,7 +40,7 @@ Hooks: on create, creates the user's personal namespace and owner membership in 
 | `labels` | json | |
 | `last_heartbeat` | date | |
 | `applied_revision` | number | The config revision the runner last applied, from its heartbeat |
-| `repo_usage` | json | `zfs used` in bytes of `repos/<namespace>` on this runner, keyed by namespace id, plus a checkout still at the old `repos/<service>` path. Sent with the heartbeat. Ignored by the config revision |
+| `repo_usage` | json | Per namespace id: `{"used": <bytes>, "services": {"<service id>": <bytes>}}`. `used` is `repos/<namespace>` plus a checkout still at the old `repos/<service>` path. Each service figure is `repos/<namespace>/<service>`, including its git store and release trees. A plain number is an older report of the namespace total only. Sent with the heartbeat. Ignored by the config revision |
 | `wg_public_key`, `wg_endpoint`, `node_address` | text | Later, with WireGuard |
 
 ### `edges` · v0
