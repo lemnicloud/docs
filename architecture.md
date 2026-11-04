@@ -77,7 +77,7 @@ Shared types for the internal API live in the backend's `api` package (`angelclo
 - **Console:** `angelcloud.example`. `/` is the public landing page. The backend reads `landing.html` and, on each request, fills the sizes block (a grid of size cards per tier group) and the sample host from `services.domain`. It fills that same host into the console's `index.html`. `/app/*` serves the console's static files, `/api/*` and `/_/*` go to PocketBase.
 - **Services:** `<service>--<namespace slug>.angelapps.example`, for example `odoo--acme.angelapps.example`. A separate registrable domain, so services cannot set cookies on the console domain. Add it to the Public Suffix List later so services cannot set cookies for each other. Only `web` services get a subdomain and routes; `worker` and `cron` services have none. The name and the slug are one label, joined by `--`, so one wildcard certificate still covers every service. A slug cannot contain `--`, so the separator is the last `--` even when the service name has hyphens: `my-app` in `acme` is `my-app--acme`, and `my` in `app-acme` is `my--app-acme`.
 - Service names are unique within a namespace, not across the platform. They are DNS labels of 3 to 37 characters (`^[a-z0-9][a-z0-9-]{1,35}[a-z0-9]$`), so `--` and a 24-character namespace slug still fit in one 63-character label. At least 3, because with a 2-character name the `--` would be the label's 3rd and 4th characters, a form DNS reserves for internationalized names (`xn--`) and that Let's Encrypt and strict IDNA libraries refuse. A few names are reserved (`www`, `api`, `admin`, `app`, `status`, ...).
-- Custom domains are optional, verified per namespace, and served with Caddy on-demand TLS.
+- Custom domains are optional, verified by a CNAME to the service hostname, and served with public Caddy on-demand TLS. Web services have a Custom Domains tab. See [custom-domains.md](custom-domains.md) for permissions, lifecycle and edge setup.
 
 ## Load balancer
 
@@ -95,7 +95,7 @@ Caddy does the proxying and TLS. **The admin installs and runs Caddy** on each e
   - **Wildcard via DNS** (`tls_dns_provider`, `acme_email` on the edge record): one ACME certificate for `*.<services domain>` and the console's hostname through the DNS challenge, with a Caddy DNS provider module (for example Cloudflare's). Secrets are environment placeholders (`{env.CLOUDFLARE_API_TOKEN}`) resolved on the edge host; the backend refuses literal ones. The mode for edges clients reach directly.
   - **Certificate files** (`tls_certificate`, `tls_key` on the edge record): Caddy serves angelcloud's hostnames with them and issues nothing. This is the mode behind Cloudflare, with a Cloudflare origin certificate for `<services domain>` and `*.<services domain>`.
   - **On-demand** (`edge.tls_ask_url` set, no files): Caddy issues per hostname, from its internal CA (the dev VM) or ACME (`edge.tls_issuer`), gated by `GET /internal/tls/ask?domain=` on the backend.
-  - Later: custom domains (on-demand TLS, or Cloudflare for SaaS when the edge is behind Cloudflare). Certificate storage is the filesystem for one edge, shared storage (S3, Redis or Consul module) for several.
+  - **Custom domains:** a separate public ACME on-demand policy composes with any of the platform certificate modes. Requires `edge.tls_ask_url`; only verified bindings route. Ownership is verified by a direct CNAME or a TXT token (for proxied DNS). A domain can instead use an uploaded certificate, with its key encrypted at rest and loaded per hostname. See [custom-domains.md](custom-domains.md). Certificate storage is the filesystem for one edge; shared storage and multi-host readiness checks remain future work.
 - **Behind a proxy:** an edge can trust a proxy's address ranges (`trusted_proxies`) and take the client's address from its header (`client_ip_header`, for example `CF-Connecting-IP`), so services see real client addresses in `X-Forwarded-For`.
 - **Console hostname:** with `console.host` set (platform config) and the edge's `console_upstream` (the backend as the edge reaches it), the edge routes that hostname to the backend, ahead of every service route. `console` is a reserved service name.
 - **Console static files:** a static route serves the frontend build with `file_server` (see [frontend.md](frontend.md#serving)).
@@ -706,11 +706,11 @@ Status as of November 2026, in the order planned:
 5. **Not started.** Deploy keys for private repositories (a token in the `https://` URL works today), git push webhooks, CLI.
 6. **Not started**, beyond runner heartbeats. Multiple hosts and pools: WireGuard between hosts, a scheduler across runners, `zfs send` of releases, rescheduling.
 7. **Single host done.** Networks; VXLAN over WireGuard across hosts is next (see [networks.md](networks.md)).
-8. **Partly done:** application runtimes (PostgreSQL) and volumes. Not yet: a slim runtime/toolchain split, custom domains, scale-to-zero, per-network firewall rules, a bhyve tier, scheduled jobs.
+8. **Partly done:** application runtimes (PostgreSQL) and volumes. Not yet: a slim runtime/toolchain split, apex/wildcard custom domains, scale-to-zero, per-network firewall rules, a bhyve tier, scheduled jobs.
 
 These pieces are planned and kept here:
 
-- **A domain you own.** A web service is reached on the platform's domain. Attaching your own domain is custom domains (item 8).
+- **A domain you own.** A web service is reached on the platform's domain. Attach a subdomain through the service’s Custom Domains tab; see [custom-domains.md](custom-domains.md).
 - **Git push and a command line.** Deploys happen from the console. A push webhook and a command line are item 5.
 - **Charts.** Usage charts are item 4.
 - **More than one machine.** A service runs on one machine, and so does any disk attached to it (item 6).

@@ -122,6 +122,6 @@ The service is at `http://<name>--<namespace slug>.<services domain>/`.
 
 ## Known gaps
 
-- **TLS:** without a DNS provider or certificate files on the edge, services get certificates from Caddy's internal CA, which browsers don't trust (see step 4). Custom domains aren't set up yet.
+- **TLS:** without a DNS provider or certificate files on the edge, services get certificates from Caddy's internal CA, which browsers don't trust (see step 4). Custom domains require `edge.tls_ask_url` and direct-to-edge CNAME records; see [custom-domains.md](custom-domains.md).
 - **One host:** a second runner also needs WireGuard between hosts, and networks need VXLAN across them.
 - **Operator tasks** (pools, tiers, runtimes, join tokens, edges) are done in the PocketBase dashboard; there's no operator UI or CLI yet.

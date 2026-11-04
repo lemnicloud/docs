@@ -85,6 +85,7 @@ K=$A/data/backup-$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -m 0700 "$K"
 cp -p "$A/bin/angelcloud-backend" "$K/angelcloud-backend.previous"
 sqlite3 "$A/data/pb/data.db" ".backup '$K/data.db'"
+[ -f "$A/data/pb/domain-certificate.key" ] && cp -p "$A/data/pb/domain-certificate.key" "$K/"
 install -m 0755 -o root -g wheel /path/to/angelcloud-backend "$A/bin/angelcloud-backend"
 ```
 
@@ -101,6 +102,8 @@ Then:
 service angelcloud_backend status
 fetch -qo - http://127.0.0.1:3000/api/health
 ```
+
+`domain-certificate.key` exists once a custom domain has an uploaded certificate. It decrypts the stored private keys, so keep it with the database backup. See [custom-domains.md](custom-domains.md).
 
 A healthy process prints `angelcloud_backend is running` and the health URL returns `{"message":"API is healthy.","code":200,"data":{}}`.
 

@@ -338,9 +338,28 @@ A record of one deploy. The code itself lives only in the service's live checkou
 | `namespace` | → namespaces | |
 | `service` | → services | |
 | `hostname` | text, unique | |
-| `verification_token` | text | |
-| `verified_at` | date | |
-| `status` | select | `pending`, `verified`, `failed` |
+| `verified_target` | text | Service hostname that passed CNAME verification |
+| `verified_at` | date | Last successful verification; empty when inactive |
+| `last_checked_at` | date | DNS check time and cooldown |
+| `dns_failed_since` | date | Start of the 24-hour DNS failure grace period |
+| `https_checked_at` | date | Last HTTPS readiness probe |
+| `expires_at` | date | Seven-day expiry for never-verified claims; cleared after verification |
+| `last_error` | text | User-facing DNS or HTTPS status |
+| `status` | select | `pending`, `configuring`, `ready`, `attention` |
+| `verification_method` | select | `cname` or `txt` |
+| `verification_token` | text | Value expected at `_angelcloud.<hostname>` for TXT verification |
+| `certificate_mode` | select | `automatic` or `uploaded` |
+| `certificate_pem` | text, hidden | Uploaded PEM chain, leaf first |
+| `certificate_key_encrypted` | text, hidden | Private key, AES-256-GCM with the data directory's `domain-certificate.key` |
+| `certificate_fingerprint` | text | SHA-256 of the uploaded leaf, pinned by the readiness probe |
+| `certificate_issuer`, `certificate_names`, `certificate_expires_at` | text, json, date | Uploaded certificate details shown in the console |
+| `certificate_trust` | select | `public` or `private` (origin or private CA) |
+
+Users read their namespaces' bindings, but all writes use the custom-domain endpoints. See [custom-domains.md](custom-domains.md).
+
+### `domain_targets`
+
+Backend-only hostname reservations. `hostname` is globally unique; `service_id` is plain text, deliberately not a relation, so reservations survive service deletion and prevent stale CNAMEs from authorizing a different service.
 
 ### `volumes`
 
