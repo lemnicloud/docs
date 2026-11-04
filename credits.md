@@ -1,6 +1,6 @@
 # Credits
 
-Stored credits are ten-thousandths. The console divides by 10,000, so a stored `60` shows as 0.0060. Thresholds below are on the stored balance.
+Stored credits are millionths of a dollar. The console divides by 1,000,000. Settings shows four decimals, so a stored `60000` is $0.0600. The top bar rounds to two decimals, so that same value is $0.06. Thresholds below are on the stored balance.
 
 ## Charging
 
