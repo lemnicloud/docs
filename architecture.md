@@ -200,7 +200,7 @@ A hook validates records before they are saved (package name syntax, env names, 
 | `snapshot` | `zroot/angelcloud/templates/<runtime>/v<version>@ready` |
 | `freebsd_version`, `osversion` | For example `15.1-RELEASE-p6`, `1501000` |
 | `packages` | Exact installed package versions |
-| `size_bytes`, `audit`, `build_log` | Size, `pkg audit` result, log reference |
+| `size_bytes`, `audit`, `build_log` | Size, `pkg audit` result, and a one-line failure reason. The build output is in VictoriaLogs account 0 |
 | `built_by`, `built_at` | Runner and time |
 
 Runners write these records; operators read them.
@@ -290,7 +290,7 @@ A service's **build script** (`npm ci && npm run build`, a compiler, anything) r
 - **Where:** a throwaway jail (`b<release>`) whose root is a writable clone of the release's runtime template, with the checkout mounted read-write at `/srv` and the script mounted read-only. It runs in `/srv/<root_dir>`, as `svc` (the checkout is handed to `svc` first), with `sh -e`, so the first failing command fails the build.
 - **Isolation:** the cells' network setup (a routed /31, egress only, nothing private reachable, the cell resolver for DNS) and the service's tier limits (CPU, memory, processes, open files).
 - **Environment:** the service's variables, secrets included, as the process sees them at run time (Heroku-style). They're passed through the process environment, never on a command line other users on the host could see.
-- **Limits:** 30 minutes; the last 64 KB of output is kept on the release (`build_log`) and shown on the deployment.
+- **Limits:** 30 minutes. Output is sent to VictoriaLogs as it is written, with `source` `build`, into the namespace's account. The deployment card shows the end of that log (the last 256 KB). The release row keeps the short error, not the output. A release that still has `build_log` from before this change shows that stored tail instead.
 - **Results:** success makes the release `ready` and the cells roll as usual. A failure (or timeout) fails the release and the deployment with the exit status; the cells keep running the previous release. The jail, its clone and its files are always removed.
 - **Not blocking:** builds run in the background, one at a time per service (they share its checkout); other services keep deploying. A build cut off by a runner restart is cleaned up and run again.
 - **Not rebuilt for environment changes:** a new release for changed variables reuses the commit and its build output, as on Heroku.
@@ -635,10 +635,10 @@ jail stdout/stderr → daemon(8) syslog → per-cell Unix datagram socket
 ```
 
 - The runner binds `<privateDir>/log` before the jail starts. It parses RFC 5424 with an RFC 3164 fallback, uses receipt time, replaces identity fields with the watch snapshot, truncates messages above 16 KiB, and sends NDJSON batches. `stdout` and `stderr` are intentionally combined in v1.
-- Each namespace has a `logs_account_id`, assigned once when the namespace is created. The runner sends that namespace's lines with the `AccountID` header set to it and `ProjectID: 0`. One request is one tenant, so a batch never mixes namespaces. `namespace_id` stays on the line as a field. Stream fields are `service_id`, `stream`, and `source`. Cell logs set `source` to `app`. Edge access logs set `source` to `http`. An unassigned account (0) is dropped instead of written.
+- Each namespace has a `logs_account_id`, assigned once when the namespace is created. The runner sends that namespace's lines with the `AccountID` header set to it and `ProjectID: 0`. One request is one tenant, so a batch never mixes namespaces. `namespace_id` stays on the line as a field. Stream fields are `service_id`, `stream`, and `source`. Cell logs set `source` to `app`. A service build sets `source` to `build` and uses that namespace's account. A runtime template build sets `source` to `build` and `AccountID` 0. Its lines are queued as the command writes them. Edge access logs set `source` to `http`. Cell logs with no account are dropped. They are not written to account 0.
 - Delivery is best effort and fileless. A runner keeps at most 10,000 entries or 16 MiB in memory, preserves one failed batch for retry, and drops the oldest queued entries under pressure. A batch VictoriaLogs refuses with a 4xx (other than 408 and 429) is dropped, so it can't hold back the logs behind it. A missing configuration drains and discards socket traffic. There is no disk spool and workloads never wait for VictoriaLogs.
 - Lines a cell writes while its runner is stopped or restarting are lost. Nothing reads the socket then, and the runner binds a fresh one when it comes back. The workload itself keeps running.
-- `logs.victorialogs_url` is one global `platform_config` HTTP(S) base URL. The backend never exposes it to users. Retention, storage, backups, and VictoriaLogs authentication are operator-managed. The console has no Logs tab. A namespace reads its logs through the VictoriaLogs datasource in its Grafana org. See [monitoring.md](monitoring.md). Tenant 0 holds lines written before tenants, and nothing reads it.
+- `logs.victorialogs_url` is one global `platform_config` HTTP(S) base URL. The backend never exposes it to users. Retention, storage, backups, and VictoriaLogs authentication are operator-managed. The console has no Logs tab. A namespace reads its logs through the VictoriaLogs datasource in its Grafana org. See [monitoring.md](monitoring.md). Tenant 0 holds edge lines with no service, and runtime template build logs. Namespace Grafana orgs are not attached to it, so those lines are for an operator querying VictoriaLogs directly. A failed runtime build also keeps a one-line reason on `runtime_versions.build_log`.
 
 ### Metrics: VictoriaMetrics
 
