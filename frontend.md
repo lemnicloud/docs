@@ -112,7 +112,7 @@ The summary lists source, branch, URL, tier group, tier and the total (cells × 
 
 ### Repositories
 
-`/ns/$ns/repositories`, in the sidebar after Services. The storage bar is the same cap as Settings (`limit_repo_mb`, or "No limit"). Under it, one row per service: its name (linking to the service), then the git repository and branch, the editor source file, or "No repository" for an application, and the disk that service uses. The size is its git store plus every release tree still kept. A service the runner has not measured yet shows 0 MB.
+`/ns/$ns/repositories`, in the sidebar after Services. The storage bar is the same cap as Settings (`limit_repo_mb`, or "No limit"). Under it, one row per git or editor service: its name (linking to the service), then the git repository and branch or the editor source file, and the disk that service uses. Applications such as PostgreSQL are left out. The size is its git store plus every release tree still kept. A service the runner has not measured yet shows 0 MB.
 
 ### Volumes
 
