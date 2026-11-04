@@ -219,7 +219,7 @@ See [namespaces.md](namespaces.md) for the model.
 | `limit_memory_mb` | number | The same, for memory in MB |
 | `limit_storage_mb` | number | The same, for total volume size in MB |
 | `limit_networks` | number | The same, for how many private networks the namespace may have. The platform default is `namespaces.limit_networks` |
-| `credits` | number | Balance, in ten-thousandths of a credit (the console shows `600000` as 60.0000). Operators set it. Every five minutes the job subtracts cell-hours, priced by each tier's `credits_per_hour`, from the namespaces due that minute. It can go below zero. Members can read it and cannot change it |
+| `credits` | number | Balance, in ten-thousandths of a credit (the console shows `600000` as 60.0000). Operators set it. Every five minutes the job subtracts cell-hours, priced by each tier's `credits_per_hour`, from the namespaces due that minute. It can go below zero. Below zero, paid cells stop until the balance is zero or above. Members can read it and cannot change it |
 | `credits_hour` | text, hidden | The UTC hour this namespace was last charged (`2026-11-04T18`). Stops the same hour from being charged twice |
 | `credits_minute` | number, hidden | UTC minute when this namespace is charged. One of 0, 5, 10, ..., 55. Chosen once on create and never changed |
 | `readers`, `writers`, `admins` | → users (many) | Maintained by a hook from `namespace_members`; used by access rules |

@@ -7,7 +7,7 @@ Design documents for angelcloud.
 - [log-ingest.md](log-ingest.md): tail the edge access log into VictoriaLogs
 - [architecture.md](architecture.md): components, data flow, configuration, observability, MVP order
 - [namespaces.md](namespaces.md): resource ownership and access control
-- [credits.md](credits.md): what happens when a namespace runs out of credits (not built)
+- [credits.md](credits.md): charging, the one-hour forecast, and stopping when the balance is below zero
 - [collections.md](collections.md): PocketBase collection schemas and access rules
 - [networks.md](networks.md): private networks between a namespace's services
 - [monitoring.md](monitoring.md): the console's Logs & monitoring tab, Grafana per namespace

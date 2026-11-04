@@ -88,7 +88,7 @@ URLs carry the namespace (see [namespaces.md](namespaces.md#console-and-cli)). T
 A grid of cards, one per service, refreshed every few seconds:
 
 - Name, an icon for web or worker, and the public URL (web) or "Worker · no public URL".
-- Status as a colored dot plus a label: Ready, Deploying, Degraded, Failed, Stopped, Not deployed. It's derived from the service's cells and its latest deployment.
+- Status as a colored dot plus a label: Ready, Deploying, Degraded, Failed, Stopped, Not deployed, Out of credits. It's derived from the service's cells and its latest deployment. Out of credits shows when the namespace balance is below zero, the tier has a price, and the cell count is above zero. The cell count itself is unchanged.
 - The latest deployment (short source identifier, Git ref or editor filename, time ago), the source, and `running/total cells` with the tier.
 - A search box and a **New service** button. An empty namespace shows a call to action instead.
 
