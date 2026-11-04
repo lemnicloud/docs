@@ -299,7 +299,7 @@ A service's environment variables. Readable by the namespace; written only throu
 
 ### `releases` · v0
 
-A record of one deploy. The code itself lives only in the service's live checkout (`zroot/angelcloud/repos/<service>`); old versions are not kept.
+A record of one deploy. Git contents live in the service's checkout (`zroot/angelcloud/repos/<service>`); an editor release keeps its single-file source snapshot so the runner can materialize it and the console can compare the active release with edits.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -311,6 +311,7 @@ A record of one deploy. The code itself lives only in the service's live checkou
 | `runtime_version` | → runtime_versions | Pinned |
 | `entrypoint`, `port` | text / number | As they were at deploy time |
 | `build_script` | text | The service's build script at deploy time (copied to environment-only releases) |
+| `source_filename`, `source_code` | text | Editor source at deploy time. `source_code` is hidden from collection responses and is returned only for the active release by the authorized `GET /api/services/{id}/deployed-source` comparison endpoint |
 | `env_version` | number | The set of variables this release runs with |
 | `reason` | select | `deploy` (new code) or `env` (same commit, new variables) |
 | `status` | select | `queued`, `checking_out`, `building`, `ready`, `failed` |
