@@ -156,6 +156,10 @@ Users can read enabled tiers they are allowed to use.
 | `icon` | file | SVG, PNG or WebP, up to 256 KB; the console shows a neutral icon without one |
 | `sort_order` | number | Order of the runtime cards |
 | `example_entrypoint` | text | A typical command, for example `bun server.ts`; the Entrypoint input's placeholder when this runtime is selected |
+| `example_source_filename` | text | Initial filename for the single-file editor; the editor is unavailable unless this and `example_source_code` are set |
+| `example_source_code` | text | Initial contents for the single-file editor |
+| `example_build_script` | text | Placeholder for the optional build script on service creation and settings |
+| `example_entrypoint_editor` | text | Command copied into the Entrypoint input when Code editor is selected |
 | `shell` | text | The program a console shell runs, an absolute path such as `/bin/sh`. Empty means services on this runtime have no shell and the console hides the tab |
 | `application` | bool | A ready-to-use application: services on it have no repository and run its `entrypoint` |
 | `entrypoint` | text | An application's command; services can't override it |
@@ -176,7 +180,7 @@ Users can read enabled tiers they are allowed to use.
 | `enabled` | bool | |
 | `definition_hash` | text | Computed by a hook over the fields that affect the template |
 
-Users can read enabled runtimes. `display_name`, `description`, `icon`, `sort_order`, `example_entrypoint`, `shell`, `required_envs`, `required_mount_path`, `min_cpu` and `min_memory_mb` are not part of the template: changing them never queues a build.
+Users can read enabled runtimes. `display_name`, `description`, `icon`, `sort_order`, `example_entrypoint`, `example_source_filename`, `example_source_code`, `example_build_script`, `example_entrypoint_editor`, `shell`, `required_envs`, `required_mount_path`, `min_cpu` and `min_memory_mb` are not part of the template: changing them never queues a build.
 
 ### `runtime_versions` · v0
 

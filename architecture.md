@@ -184,6 +184,7 @@ Inside the runner, a built runtime version is a read-only ZFS dataset called a *
 | `example_entrypoint` | `node server.js` | The Entrypoint input's placeholder when this runtime is selected. Presentation only |
 | `example_source_filename`, `example_source_code` | `server.js`, a runnable Node HTTP server | The real initial contents of the single-file editor. The editor option is unavailable when either is empty. Presentation only; there is no fallback placeholder code. |
 | `example_build_script` | `npm install` | The optional build-script input's placeholder on service creation and settings. Presentation only; it is not saved unless the user enters a script. |
+| `example_entrypoint_editor` | `node server.js` | The command copied into Entrypoint when the user selects the single-file editor. Presentation only. |
 | `shell` | `/bin/sh` | The program a console shell runs. Empty means the runtime has no shell, and the console hides the tab. Not part of the definition hash |
 | `application`, `entrypoint`, `default_port`, `private` | PostgreSQL: yes, `/usr/local/bin/angel-postgres`, `5432`, yes | Marks a ready-to-use application (see [Applications](#applications)). Not part of the definition hash |
 | `required_mount_path` | `data` | An application's volume path under `/srv`. When set, service creation fills it in and the path can't be changed. Empty means the user chooses. Only an application can set it. Not part of the definition hash |
