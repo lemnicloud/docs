@@ -7,6 +7,7 @@ The managed host is `edge.lemniskett.moe`. Each component lives under `/data/srv
 | Component | App directory | What a new build does |
 |---|---|---|
 | Backend and console | `/data/srv/apps/angelcloud-backend.service` | A new binary restarts `angelcloud_backend`. Migrations run on start. A new console does not restart anything. |
+| Access log collector | `/data/srv/apps/angelcloud-caddy-vlogs.service` | A new binary or config restarts `angelcloud_caddy_vlogs`. It only reads the access log. |
 | Runner | `/data/srv/apps/angelcloud-runner.service` | A new binary restarts `angelcloud_runner`. Cells that are already running keep running. |
 | Caddy | `/data/srv/apps/angelcloud-caddy.service` | See the load-balancer repository. This page does not cover it. |
 
@@ -120,3 +121,21 @@ service angelcloud_runner status
 ```
 
 Cells that were running stay running. The playbook may change pf rules and then stop. It checks them with `pfctl -n` and does not load them. Loading pf is a separate step, described in the playbook output and in `runner/README.md`, because a reload also resets tables defined in `pf.conf`.
+
+## Access log collector
+
+`caddy-vlogs` tails `caddy-access.log` and posts each line to VictoriaLogs. The playbook is `log-ingest/deploy/angelcloud-caddy-vlogs.service/ansible.yaml`.
+
+From `log-ingest/`:
+
+```sh
+GOOS=freebsd GOARCH=amd64 CGO_ENABLED=0 go build -o caddy-vlogs ./cmd/caddy-vlogs
+```
+
+On the host, `V` is `/data/srv/apps/angelcloud-caddy-vlogs.service`. Copy the playbook there, install the binary as `bin/caddy-vlogs` (`0755`, owner `root:wheel`), then run `ansible-playbook ansible.yaml` from `$V`. The playbook writes `conf/caddy-vlogs.yaml` and the rc script, and restarts `angelcloud_caddy_vlogs` when the binary checksum or the config changed.
+
+```sh
+service angelcloud_caddy_vlogs status
+```
+
+The process log is `/data/log/angelcloud/caddy-vlogs.log`. The queue is `$V/data`. A restart does not lose a line that was already `fsync`ed there. It replays that queue, then continues the access log at the checkpoint.

@@ -10,7 +10,7 @@ This guide was put together from the repositories and the dev VM's configuration
 - A wildcard DNS name pointing at the host for service URLs, for example `*.apps.example.com`. For testing, sslip.io works without any DNS setup (`<name>--<namespace slug>.192-168-64-10.sslip.io`).
 - On the build machine: Go and Node, with the `backend` and `runner` repositories side by side (the runner imports the backend's API package).
 
-On a host managed with per-service Ansible playbooks under `/data/srv/apps`, each component has one: `backend/deploy/angelcloud-backend.service/`, `load-balancer/deploy/angelcloud-caddy.service/` and `runner/deploy/angelcloud-runner.service/`. They replace steps 2 to 4 and 6; their READMEs say what each needs in its folder first. Run them in that order: backend, Caddy, runner.
+On a host managed with per-service Ansible playbooks under `/data/srv/apps`, each component has one: `backend/deploy/angelcloud-backend.service/`, `load-balancer/deploy/angelcloud-caddy.service/`, `runner/deploy/angelcloud-runner.service/` and `log-ingest/deploy/angelcloud-caddy-vlogs.service/`. They replace steps 2 to 4 and 6. Their READMEs say what each needs in its folder first. Run them in this order: backend, Caddy, runner, then the access log collector.
 
 ## 1. Build
 
@@ -19,10 +19,11 @@ On the build machine. Use `GOARCH=amd64` for x86 hosts and `arm64` for ARM.
 ```sh
 (cd backend && GOOS=freebsd GOARCH=amd64 CGO_ENABLED=0 go build -o angelcloud-backend .)
 (cd runner && GOOS=freebsd GOARCH=amd64 CGO_ENABLED=0 go build -o angelcloud-runner .)
+(cd log-ingest && GOOS=freebsd GOARCH=amd64 CGO_ENABLED=0 go build -o caddy-vlogs ./cmd/caddy-vlogs)
 (cd frontend && npm ci && npm run build)
 ```
 
-Copy both binaries, `frontend/dist/`, and the `backend`, `runner` and `load-balancer` repositories to the host.
+Copy the binaries, `frontend/dist/`, and the `backend`, `runner`, `load-balancer` and `log-ingest` repositories to the host.
 
 ## 2. Prepare the host
 
@@ -61,6 +62,8 @@ service angelcloud_caddy start
 Leave the package's own `caddy_enable` off. Caddy's admin API listens on `127.0.0.1:2019` only; the backend pushes its whole config there.
 
 On a host managed with per-service Ansible playbooks under `/data/srv/apps`, use `load-balancer/deploy/angelcloud-caddy.service/` instead: copy the folder there and run its `ansible.yaml`. It builds Caddy with `xcaddy` into the folder, installs the same rc.d service, and logs to `/data/log/angelcloud/`.
+
+After Caddy is writing `caddy-access.log`, install the collector the same way from `log-ingest/deploy/angelcloud-caddy-vlogs.service/`. Copy a FreeBSD `caddy-vlogs` binary into that folder's `bin/` first. The playbook writes the config and starts `angelcloud_caddy_vlogs`. See [deploy.md](deploy.md) and [log-ingest.md](log-ingest.md).
 
 ### Certificates
 
