@@ -6,7 +6,7 @@ Stored credits are ten-thousandths. The console divides by 10,000, so a stored `
 
 ## Current behavior
 
-At minute 0 the backend charges the past hour. It asks VictoriaMetrics for the average `angelcloud_service_cells` over that hour, one sample a minute, and subtracts `cells × credits_per_hour` from the namespace. The same hour is not charged twice. A tier priced `0`, a system namespace, and an hour with no `monitoring.datasource_url` are skipped. The query looks backward, so the hour that crosses zero has already been used.
+Every five minutes the backend charges the namespaces whose fixed minute is now. That minute is chosen once, from 0, 5, 10, and so on through 55. One namespace might be charged at :15 and another at :50. The charge covers the past hour. VictoriaMetrics returns the average `angelcloud_service_cells` over that hour, one sample a minute, and only for the namespaces due now. The backend subtracts `cells × credits_per_hour`. A namespace is not charged twice in the same UTC hour. A tier priced `0`, a system namespace, and a tick with no `monitoring.datasource_url` are skipped. The query looks backward, so the hour that crosses zero has already been used. A tick the backend misses is not made up. That namespace waits until its minute next hour, and the missed hour is not billed.
 
 The balance is allowed to go below zero. Nothing stops. Services, volumes and domains keep running. The console turns the balance amber when it would run out within 24 hours at the current rate, and red at or below zero, and tells the member to ask an administrator for more credits.
 
@@ -16,7 +16,7 @@ The balance is allowed to go below zero. Nothing stops. Services, volumes and do
 
 Stop the cells, and leave `cell_count` as the user set it. A namespace flag tells the cell reconcile to run zero cells while the stored balance is at or below zero. Runners already stop a cell whose desired state is stopped. The public hostname returns its usual 503. Volumes, releases, domains and environment stay. A database stops with its cell and comes back with its data.
 
-The stop happens in the same hourly job, after that hour is charged. If the job runs on time, later hours do not accrue, because stopped cells are recorded as 0. The debt is then at most about one hour of spend. A failed usage query must not skip the stop. The decision uses the stored balance, which is already known.
+The stop happens in that namespace's charge, after that hour is billed. If the job runs on time, later hours do not accrue, because stopped cells are recorded as 0. The debt is then at most about one hour of spend. A failed usage query must not skip the stop. The decision uses the stored balance, which is already known.
 
 Adding credits starts them again. When the balance goes above zero, the flag clears and the cells reconcile back to the saved counts. That happens when the operator saves the balance, not at the next hour. If the grant is smaller than an hour of everything that was running, they run until the next charge and stop again.
 
