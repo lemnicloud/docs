@@ -74,7 +74,7 @@ Extra Caddy handlers an operator can put on a web service's public route. Signed
 |---|---|---|
 | `name` | text, unique | The tile label, when the config is shown |
 | `default_enabled` | bool | Starting state only, for a config that is not hidden. A new service attaches every config that has this on. A new config with this on is attached to existing services once. Changing it later does not add or remove it |
-| `hidden` | bool | When on, the config is not a tile and is not attached to services. `config` is default fields merged onto every running service's `reverse_proxy` |
+| `hidden` | bool | When on, the config is not a tile and is not attached to services. `config` is default fields merged onto every running service's `reverse_proxy`. Saving proxy fields, such as `headers` or `handle_response`, turns this on |
 | `config` | json, required | Shown configs are one Caddy handler object, or a list of them, and each object needs a string `handler`. A hidden config is a JSON object of extra proxy fields |
 | `admin_block` | json | Optional. Merged onto the edge's admin object on every load, in name order. A key here replaces the same key. Applied even when no service has this config turned on |
 
