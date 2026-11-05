@@ -73,8 +73,9 @@ Extra Caddy handlers an operator can put on a web service's public route. Signed
 
 | Field | Type | Notes |
 |---|---|---|
-| `name` | text, unique | The row label on the HTTP card, when the config is shown. Handlers run in name order |
+| `name` | text, unique | The label on the HTTP card, when the config is shown. Handlers run in name order |
 | `description` | text | Up to 280 characters. Shown under the name on the HTTP card |
+| `icon` | text | Optional [Lucide](https://lucide.dev/icons) icon name, like `shield-check`. Lowercase letters, digits and dashes. An unknown name shows no icon |
 | `default_enabled` | bool | Starting state only. A new service attaches every config that has this on. A new config with this on is attached to existing services once. Changing it later does not add or remove it |
 | `hidden` | bool | Not shown on the HTTP card. The service relation still decides whether the config is merged |
 | `config` | json, required | A handler object, a list of handlers, or other fields. A handler is inserted before the proxy. Other fields are merged onto the proxy |
