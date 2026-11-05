@@ -94,6 +94,7 @@ The keys the backend reads, all with scope `global`. Values are JSON: a string, 
 | `namespaces.limit_storage_mb` | whole number of MB | Default total volume size | No limit |
 | `namespaces.limit_networks` | whole number | Default number of private networks a namespace may have | No limit |
 | `namespaces.limit_repo_mb` | whole number of MB | Default cap on a namespace's repository datasets (`repos/<namespace>`) | No cap |
+| `credits.per_mb_hour` | number, 0 or more | Price of one MB of storage for an hour, in millionths of a dollar. Volume size and repository bytes are added, then rounded up to the next MB. See [credits.md](credits.md#charging) | Storage is free |
 | `monitoring.grafana_url`, `monitoring.grafana_user`, `monitoring.grafana_password`, `monitoring.datasource_url`, `monitoring.dashboard_uid` | strings | Grafana's admin API and what each namespace's org gets. See [monitoring.md](monitoring.md#configuration) | No monitoring |
 | `monitoring.public_url` | string, for example `"https://angelmonitor.lemniskett.moe"` | The monitoring host. Shows the console's Logs & monitoring tab | No tab |
 | `logs.victorialogs_url` | HTTP(S) base URL, for example `"http://127.0.0.1:9428"` | Runner ingestion and the Grafana VictoriaLogs datasource. Query strings, fragments, credentials and runner scopes are rejected | No service log storage |
