@@ -12,3 +12,5 @@ Design documents for angelcloud.
 - [networks.md](networks.md): private networks between a namespace's services
 - [monitoring.md](monitoring.md): the console's Logs & monitoring tab, Grafana per namespace
 - [frontend.md](frontend.md): console stack, design system, and the public landing page
+
+- [Volume file manager](volume-files.md): browser, transfers, editor, and runner protocol.
