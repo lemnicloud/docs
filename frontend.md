@@ -137,7 +137,7 @@ On a service's **Settings** tab, a **Volumes** card lists its attached volumes w
 - **Deployments tab:** every deploy and env change, newest first; the latest shows its timeline.
 - **Environment tab:** the env editor with **Save and roll**, plus the variables the platform sets.
 - **Shell tab:** a dark terminal for namespace writers, shown when the runtime's `shell` is set. It fills the space under the page header. It connects only while the tab is open, and leaving the tab closes it. A service has one session, on its lowest-numbered running cell, and the session ends after 10 minutes with no typing. When it ends, the terminal says so and can be opened again. It is a shell in the service's working directory, with the service's variables in the environment.
-- **Settings tab:** **Build and run** for Git and editor services (source identity, optional build script with the runtime's dynamic placeholder, and entrypoint; saving doesn't deploy). Applications don't get it because they bring their own command. Then **Scale**, **Volumes**, **Private network**, and the **Delete** danger zone.
+- **Settings tab:** **Build and run** for Git and editor services (source identity, optional build script with the runtime's dynamic placeholder, and entrypoint; saving doesn't deploy). Applications don't get it because they bring their own command. Then **Scale**, **Volumes**, **Private network**, **HTTP**, and the **Delete** danger zone. The HTTP card is only on a web service, and only when at least one edge config exists. One switch per config, labeled with its name, updates that service's handlers immediately. New service creation does not show the switches.
 
 ## Data and auth
 

@@ -66,6 +66,19 @@ Caddy servers the admin installed and registered. Not an auth collection: nothin
 | `console_upstream` | text | `host:port` of the backend as the edge reaches it; the edge routes `console.host` there |
 | `wg_public_key`, `wg_endpoint`, `node_address` | text | Later, with WireGuard |
 
+### `edge_configs`
+
+Extra Caddy handlers an operator can put on a web service's public route. Signed-in users can list and view them. Only an operator can create, update, or delete them, from PocketBase at `/_/`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | text, unique | The switch label |
+| `default_enabled` | bool | Starting state only. A new service attaches every config that has this on. A new config with this on is attached to existing services once. Changing it later does not add or remove it |
+| `config` | json, required | One Caddy handler object, or a list of them. Each object needs a string `handler` |
+| `admin_block` | json | Optional. Merged onto the edge's admin object on every load, in name order. A key here replaces the same key. Applied even when no service has this config turned on |
+
+`services.edge_configs` is the multi relation a namespace writer updates. That relation is what Caddy uses.
+
 ## Platform config
 
 Writable by platform operators only.
@@ -266,6 +279,7 @@ Unique on (`namespace`, `user`). Personal namespaces accept only their own user 
 | `health_path` | text | `web` services |
 | `tier` | → tiers | |
 | `network` | → networks | The private network it's in, if any; see [networks.md](networks.md) |
+| `edge_configs` | → edge_configs | Handlers on a web service's public route. Writers update it. A new service starts with every config that has `default_enabled` |
 | `autostart` | bool | Wake on request when scaled to zero (later) |
 | `desired_state` | select | `running`, `stopped`; set by the user |
 | `cell_count` | number | How many cells to run (0–100); default 1 |
@@ -428,6 +442,7 @@ A network can't be deleted while a service is in it. Services join one through `
 | `env_vars` | Readers (secret values never) | Writers, only through `PUT /api/services/{id}/env` |
 | `namespaces`, `namespace_members` | Members of the namespace | Admins (owners for owner changes) |
 | `tier_groups`, `tiers`, `runtimes` | Any signed-in user (enabled, public tiers; enabled runtimes) | Platform operators |
+| `edge_configs` | Any signed-in user | Platform operators. Namespace writers turn one on or off through `services.edge_configs` |
 | `platform_config`, `runner_pools`, `pool_join_tokens`, `runtime_versions` | Platform operators | Platform operators; `runtime_versions` by the building runner |
 | Runner-owned fields on `releases`, `cells`, `runtime_versions` | | The assigned runner only (`runner = @request.auth.id`) |
 
