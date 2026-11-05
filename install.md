@@ -42,7 +42,7 @@ install -d /usr/local/www/angelcloud/console
 cp -R frontend/dist/ /usr/local/www/angelcloud/console/
 sysrc angelcloud_backend_enable=YES
 service angelcloud_backend start
-angelcloud-backend superuser upsert you@example.com '<a strong password>' --dir /var/db/angelcloud/pb
+angelcloud-backend superuser upsert angelkawaii@example.com '<a strong password>' --dir /var/db/angelcloud/pb
 ```
 
 The landing page is at `http://<host>:3000/`. The console is at `http://<host>:3000/app/`. PocketBase is at `http://<host>:3000/_/`.
