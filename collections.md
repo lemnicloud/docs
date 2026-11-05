@@ -64,7 +64,7 @@ Caddy servers the admin installed and registered. Not an auth collection: nothin
 | `trusted_proxies` | json | CIDRs of a proxy in front of the edge (for example Cloudflare's ranges) |
 | `client_ip_header` | text | The header those proxies put the client's address in, for example `CF-Connecting-IP` |
 | `console_upstream` | text | `host:port` of the backend as the edge reaches it; the edge routes `console.host` there |
-| `caddy_apps` | json | Extra Caddy apps, merged into `apps` on every load. `http` and `tls` are refused. A secret-looking value must be an `{env.…}` placeholder. CrowdSec is `{"crowdsec":{"api_url":"http://127.0.0.1:8080","api_key":"{env.CROWDSEC_API_KEY}","appsec_url":"http://127.0.0.1:7422","enable_caddy_error":true}}` |
+| `caddy_apps` | json | Extra Caddy apps, merged into `apps` on every load. `http` and `tls` are refused. CrowdSec is `{"crowdsec":{"api_url":"http://127.0.0.1:8080","api_key":"...","appsec_url":"http://127.0.0.1:7422","enable_caddy_error":true}}` |
 | `wg_public_key`, `wg_endpoint`, `node_address` | text | Later, with WireGuard |
 
 ### `edge_configs`
