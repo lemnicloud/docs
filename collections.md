@@ -76,7 +76,6 @@ Extra Caddy handlers an operator can put on a web service's public route. Signed
 | `default_enabled` | bool | Starting state only. A new service attaches every config that has this on. A new config with this on is attached to existing services once. Changing it later does not add or remove it |
 | `hidden` | bool | Not shown as a tile. The service relation still decides whether the config is merged |
 | `config` | json, required | A handler object, a list of handlers, or other fields. A handler is inserted before the proxy. Other fields are merged onto the proxy |
-| `admin_block` | json | Optional. Merged onto the edge's admin object on every load, in name order. A key here replaces the same key. Applied even when no service has this config turned on |
 
 `services.edge_configs` is the multi relation a namespace writer updates. That relation is what Caddy uses.
 
