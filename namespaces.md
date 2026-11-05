@@ -28,6 +28,10 @@ A personal namespace is internal to its user:
 - Reserved slugs: `system`, `admin`, `api`, `app`, `www`, `root`. A handle or slug may start with `angel`.
 - Service names are unique within a namespace. A web service's hostname is `<name>--<namespace slug>.<services domain>` (see [architecture.md](architecture.md#domains)). The namespace owns the service; the name itself is not prefixed.
 
+## Pictures
+
+A personal namespace shows its user's profile picture. Changing the picture on the account page updates it. A shared namespace has its own picture, which an owner or admin sets on Settings. A system namespace has no picture. With no picture, the console shows an initial.
+
 ## Roles
 
 | Role | Can |
@@ -85,7 +89,7 @@ users ──< namespace_members >── namespaces ──< services ──< rele
 
 | Collection | Fields |
 |---|---|
-| `namespaces` | `slug`, `display_name`, `kind` (`personal` / `shared` / `system`), `personal_for` (unique relation to `users`, set only for personal), `limit_cpu`, `limit_memory_mb`, `limit_storage_mb`, `limit_networks`, `limit_repo_mb` (see [Limits](#limits)), plus denormalized `readers`, `writers`, `admins` (multi-relations to `users`) |
+| `namespaces` | `slug`, `display_name`, `avatar`, `kind` (`personal` / `shared` / `system`), `personal_for` (unique relation to `users`, set only for personal), `limit_cpu`, `limit_memory_mb`, `limit_storage_mb`, `limit_networks`, `limit_repo_mb` (see [Limits](#limits)), plus denormalized `readers`, `writers`, `admins` (multi-relations to `users`) |
 | `namespace_members` | `namespace`, `user`, `role`; unique on (`namespace`, `user`) |
 | every resource | required `namespace` relation; no relation to `users` |
 

@@ -18,7 +18,8 @@ Conventions:
 |---|---|---|
 | `email`, `password` | auth | PocketBase built-ins |
 | `verified` | bool | PocketBase built-in. Only verified users create or change anything; operators set it in PocketBase at `/_/` (there's no email verification yet) |
-| `name` | text | |
+| `name` | text, required | Full name, at most 255 characters. Accounts that had none were set to their handle |
+| `avatar` | file | Profile picture. JPEG, PNG, SVG, GIF or WebP, up to 5 MB. One file |
 | `handle` | text, unique | DNS label of at most 24 characters, with no `--`; also the slug of the user's personal namespace |
 | `namespace_creator` | bool, hidden | Operator grant. While `namespaces.user_creation` is off, this user may still create shared namespaces. Users cannot set it. See [namespaces.md](namespaces.md#creating-shared-namespaces) |
 
@@ -216,6 +217,7 @@ See [namespaces.md](namespaces.md) for the model.
 |---|---|---|
 | `slug` | text, unique | DNS label of at most 24 characters, with no `--`; reserved slugs refused |
 | `display_name` | text | |
+| `avatar` | file | Picture for a shared namespace. JPEG, PNG, SVG, GIF or WebP, up to 5 MB. Only a shared namespace keeps a new picture. A personal namespace shows its user's picture. A system namespace shows an initial |
 | `kind` | select | `personal`, `shared`, `system`. A system namespace is for resources the platform runs for itself. Operators set it. It is not billed and has no resource limits. See [namespaces.md](namespaces.md#kinds-of-namespace) |
 | `personal_for` | → users, unique | Set only for personal namespaces |
 | `limit_cpu` | number | This namespace's vCPU limit. `0` uses the platform default, `-1` allows none, above `0` is its own limit. Operators only; ignored when users send it. See [namespaces.md](namespaces.md#limits) |
