@@ -72,9 +72,10 @@ Extra Caddy handlers an operator can put on a web service's public route. Signed
 
 | Field | Type | Notes |
 |---|---|---|
-| `name` | text, unique | The switch label |
-| `default_enabled` | bool | Starting state only. A new service attaches every config that has this on. A new config with this on is attached to existing services once. Changing it later does not add or remove it |
-| `config` | json, required | One Caddy handler object, or a list of them. Each object needs a string `handler` |
+| `name` | text, unique | The tile label, when the config is shown |
+| `default_enabled` | bool | Starting state only, for a config that is not hidden. A new service attaches every config that has this on. A new config with this on is attached to existing services once. Changing it later does not add or remove it |
+| `hidden` | bool | When on, the config is not a tile and is not attached to services. `config` is default fields merged onto every running service's `reverse_proxy` |
+| `config` | json, required | Shown configs are one Caddy handler object, or a list of them, and each object needs a string `handler`. A hidden config is a JSON object of extra proxy fields |
 | `admin_block` | json | Optional. Merged onto the edge's admin object on every load, in name order. A key here replaces the same key. Applied even when no service has this config turned on |
 
 `services.edge_configs` is the multi relation a namespace writer updates. That relation is what Caddy uses.
@@ -101,7 +102,6 @@ The keys the backend reads, all with scope `global`. Values are JSON: a string, 
 | `console.host` | string, for example `"console.apps.example.com"` | The console's hostname on the edge (with the edge's `console_upstream`) | No console route |
 | `edge.tls_ask_url` | string, for example `"http://127.0.0.1:3000/internal/tls/ask"` | On-demand certificates, gated by this URL, when the edge has neither a DNS provider nor certificate files | No on-demand certificates |
 | `edge.tls_issuer` | `"acme"` | Who issues on-demand certificates | Caddy's internal CA |
-| `edge.service_proxy` | JSON object | Extra fields merged into every running service's `reverse_proxy`. `headers.response` is copied on, so response headers can be deleted or set. `headers.request`, `handler`, `upstreams`, `load_balancing` and `health_checks` stay as the backend renders them. A service with no ready cell still returns 503 and does not receive this object | No extra fields |
 | `namespaces.user_creation` | `true` or `false` | Whether every user can create shared namespaces. A user with `namespace_creator` can still create one when this is `false`. See [namespaces.md](namespaces.md#creating-shared-namespaces) | `true` |
 | `namespaces.limit_cpu` | number of vCPU | Default CPU limit of every namespace; see [namespaces.md](namespaces.md#limits) | No limit |
 | `namespaces.limit_memory_mb` | whole number of MB | Default memory limit | No limit |
