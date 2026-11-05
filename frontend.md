@@ -50,7 +50,7 @@ frontend/
 
 - **Sidebar** (shadcn `Sidebar`, collapsible to icons):
   - **Namespace switcher** at the top: a dropdown of the user's namespaces (personal and shared) with "Create namespace", hidden when `GET /api/platform/info` says `namespace_creation` is off for this user. Each namespace shows its picture, or an initial. A personal namespace uses the account picture. A shared namespace uses the picture from its Settings page.
-  - **Navigation** for the current namespace: Services, Repositories, Volumes, Networks, Activity, Members, Settings. A personal namespace leaves Members out. On the profile page the header is a back button to the namespace that was open, or to the personal namespace, and the navigation is Profile.
+  - **Navigation** for the current namespace: Services, Storage, Networks, Activity, Members, Settings. A personal namespace leaves Members out. On the profile page the header is a back button to the namespace that was open, or to the personal namespace, and the navigation is Profile.
   - **Verification notice** under the header while the user's account isn't verified: they can look around, and creating or deploying waits for an administrator. While it shows, the console re-reads the account every 30 seconds, so it goes away on its own once an operator verifies them. Refused writes show the backend's message in a toast.
 - **Top bar:** sidebar toggle, breadcrumbs (`namespace / service`), and on the right the namespace's **credit balance** and the **account menu**. The balance shows on every page of a namespace as dollars, rounded to two decimals (a stored `1200000000` shows as $1.20). Stored credits are billionths, so the console divides by 1,000,000,000. Settings uses the same two decimals. Per hour, per day, and per month still show up to six decimals and drop trailing zeros. It turns amber when it would run out within 24 hours at the current rate and red below zero. Its tooltip gives the hourly spend and how long the balance lasts, and it links to Settings. The balance and the rate are re-read every minute. The account menu is an avatar (the profile picture, or two initials) that opens a popover with the name, handle and email, Profile, the personal namespace, a theme submenu (light, dark, system) that opens beside it, and sign out. Profile opens the account page, where the name and picture can be changed. Email and handle stay as they are.
 - **Width:** console pages use the full width beside the sidebar, with the page padding. Flex panels may shrink to the viewport instead of inheriting the minimum width of wide content. On a narrow screen, long repository names truncate, long domains wrap, and the service tab bar scrolls inside its own row so the document never scrolls sideways. Service content uses 16px side padding on a phone and 24px from the `sm` breakpoint. The landing page keeps its centered column.
@@ -77,7 +77,7 @@ URLs carry the namespace (see [namespaces.md](namespaces.md#console-and-cli)). T
 | `/app/login` | Sign in and sign up, with a brand panel. Sign up asks for a full name, then email, handle and password. A new account starts unverified. See the verification notice below |
 | `/app/account` | Profile. Name and picture can be changed. Email and handle are shown and stay as they are. The picture is also the personal namespace picture. The sidebar header is Back, to the namespace that was open or to the personal namespace, and the navigation is Profile |
 | `/app/ns/{ns}` | Services overview: search and service cards |
-| `/app/ns/{ns}/repositories` | Repository disk for the namespace: the storage cap, then one row per service with its repository (or source file) and size |
+| `/app/ns/{ns}/storage` | Repository checkouts and volumes. `/repositories` and `/volumes` redirect here |
 | `/app/ns/{ns}/new` | New service flow |
 | `/app/ns/{ns}/services/{service}` | Service: Overview, Deployments, Environment, Settings tabs |
 | `/app/ns/{ns}/activity` | Every deploy and env change in the namespace |
@@ -112,13 +112,13 @@ The summary lists source, branch, URL, tier group, tier and the total (cells × 
 
 **Deploy** creates the service, saves its variables, starts the first deploy, and opens the service page, where the deployment is visible as it rolls out.
 
-### Repositories
+### Storage
 
-`/ns/$ns/repositories`, in the sidebar after Services. The repository bar is the same cap as Settings (`limit_repo_mb`, or "No limit"). Under it, one row per git or editor service: its name (linking to the service), then the git repository and branch or the editor source file, and the disk that service uses. Applications such as PostgreSQL are left out. The size is its git store plus every release tree still kept. A service the runner has not measured yet shows 0 MB.
+`/ns/$ns/storage`, in the sidebar after Services. `/repositories` and `/volumes` redirect here. Two sections, each with the same card grid as the service cards.
 
-### Volumes
+**Repositories.** A summary card shows repository disk used, how much of `limit_repo_mb` is left, and the cap as a bar (or "No limit"). Under it, one card per git or editor service, largest first. A card shows the service name (linking to the service), Git or Editor, the repository as a link to its host or the editor file name, the branch or tag on its own, when it was last deployed, and that service's disk as a share of the cap. With no cap, each bar is that service's share of the disk in use. Applications such as PostgreSQL are left out. The size is its git store plus every release tree still kept. A service the runner has not measured yet shows 0 MB.
 
-`/ns/$ns/volumes`, in the sidebar after Repositories. The cards use the same grid as the service cards. One card per volume: name, used space of its size, status (Preparing, Ready, Failed, Deleting) and the service it's attached to, at which path. **Create volume** asks for a name, a size (MB or GB) and, when the tier groups are on more than one runner pool, a tier group (the volume goes on its pool; groups on the same pool are interchangeable here). Each card can **Resize** (grow only), **Attach** (a service on the volume's runner pool, and a path under `/srv/`) or **Detach**, and **Delete** (disabled while attached; asks for the volume's name).
+**Volumes.** One card per volume: name, used space of its size, status (Preparing, Ready, Failed, Deleting) and the service it's attached to, at which path. **Create volume** asks for a name, a size (MB or GB) and, when the tier groups are on more than one runner pool, a tier group (the volume goes on its pool; groups on the same pool are interchangeable here). Each card can **Resize** (grow only), **Attach** (a service on the volume's runner pool, and a path under `/srv/`) or **Detach**, and **Delete** (disabled while attached; asks for the volume's name).
 
 On a service's **Settings** tab, a **Volumes** card lists its attached volumes with their paths and usage, detaches them, and attaches an unattached volume on the same runner pool. With a volume, the Scale card limits the cell stepper to zero or one; zero stops the cell without deleting the volume.
 
