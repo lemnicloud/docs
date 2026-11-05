@@ -94,7 +94,7 @@ The keys the backend reads, all with scope `global`. Values are JSON: a string, 
 | `namespaces.limit_storage_mb` | whole number of MB | Default total volume size | No limit |
 | `namespaces.limit_networks` | whole number | Default number of private networks a namespace may have | No limit |
 | `namespaces.limit_repo_mb` | whole number of MB | Default cap on a namespace's repository datasets (`repos/<namespace>`) | No cap |
-| `credits.per_mb_hour` | number, 0 or more | Price of one MB of storage for an hour, in millionths of a dollar. Volume size and repository bytes are added, then rounded up to the next MB. See [credits.md](credits.md#charging) | Storage is free |
+| `credits.per_mb_hour` | number, 0 or more | Price of one MB of storage for an hour, in billionths of a dollar. Volume bytes used and repository bytes are added, then rounded up to the next MB. See [credits.md](credits.md#charging) | Storage is free |
 | `monitoring.grafana_url`, `monitoring.grafana_user`, `monitoring.grafana_password`, `monitoring.datasource_url`, `monitoring.dashboard_uid` | strings | Grafana's admin API and what each namespace's org gets. See [monitoring.md](monitoring.md#configuration) | No monitoring |
 | `monitoring.public_url` | string, for example `"https://angelmonitor.lemniskett.moe"` | The monitoring host. Shows the console's Logs & monitoring tab | No tab |
 | `logs.victorialogs_url` | HTTP(S) base URL, for example `"http://127.0.0.1:9428"` | Runner ingestion and the Grafana VictoriaLogs datasource. Query strings, fragments, credentials and runner scopes are rejected | No service log storage |
@@ -146,7 +146,7 @@ A runner pool has tier groups, and a tier group has tiers. Users pick a group, t
 | `public` | bool | Non-public tiers must be granted to a namespace (later) |
 | `sort_order` | number | |
 | `enabled` | bool | |
-| `credits_per_hour` | number | Charged per cell-hour, in millionths of a dollar (`60000` shows as $0.06, `60` as $0.00006). `0` is free. Operators only |
+| `credits_per_hour` | number | Charged per cell-hour, in billionths of a dollar (`60000000` shows as $0.06, `60000` as $0.00006). `0` is free. Operators only |
 
 Users can read enabled tiers they are allowed to use.
 
@@ -223,7 +223,7 @@ See [namespaces.md](namespaces.md) for the model.
 | `limit_storage_mb` | number | The same, for total volume size in MB |
 | `limit_networks` | number | The same, for how many private networks the namespace may have. The platform default is `namespaces.limit_networks` |
 | `limit_repo_mb` | number | Cap on this namespace's repository datasets, in MB. `0` uses the platform default `namespaces.limit_repo_mb`, `-1` allows none, above `0` is its own cap. The runner sets it as the ZFS `quota` of `repos/<namespace>`. Operators only |
-| `credits` | number | Balance, in millionths of a dollar (Settings shows `60000000` as $60.000000 and `60` as $0.000060, the top bar rounds to $60.00 and $0.00). `0` is an empty balance. A negative number is debt, not a sentinel. Operators set it. Every five minutes the job subtracts cell-hours, priced by each tier's `credits_per_hour`, from the namespaces due that minute. Below zero, paid cells stop until the balance is zero or above. Members can read it and cannot change it |
+| `credits` | number | Balance, in billionths of a dollar. The top bar and Settings round to two decimals, so `1200000000` is $1.20. Per hour, per day, and per month keep up to six decimals and drop trailing zeros. `0` is an empty balance. A negative number is debt, not a sentinel. Operators set it. Every five minutes the job subtracts cell-hours, priced by each tier's `credits_per_hour`, plus storage, from the namespaces due that minute. Below zero, paid cells stop until the balance is zero or above. Members can read it and cannot change it |
 | `credits_hour` | text, hidden | The UTC hour this namespace was last charged (`2026-11-04T18`). Stops the same hour from being charged twice |
 | `credits_minute` | number, hidden | UTC minute when this namespace is charged. One of 0, 5, 10, ..., 55. Chosen once on create and never changed |
 | `charge_credits` | bool | Operator switch. Setting it charges this namespace now, ignoring its minute and whether this hour was already charged. The save stores it as false again. Members cannot set it |
