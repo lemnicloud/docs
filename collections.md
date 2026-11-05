@@ -190,7 +190,7 @@ Users can read enabled tiers they are allowed to use.
 | `min_memory_mb` | number | Smallest tier memory, in MB. Zero means no minimum |
 | `base_packages` | json | pkgbase packages from `FreeBSD-base` |
 | `packages` | json | Packages from `FreeBSD-ports` |
-| `files` | json | Path, contents, mode |
+| `files` | json | Path, contents, mode, and optional owner (UID or user[:group]); see [runtime file ownership](runtime-files.md) |
 | `setup_commands` | json | Run in a chroot after packages are installed |
 | `envs` | json | Fixed key/value pairs, no templating |
 | `required_envs` | json | Variables a service must set before it deploys: `{"POSTGRES_PASSWORD": {"secret": true, "immutable": true, "description": "Used on first start"}}`. `secret` means the value has to be stored as a secret. `immutable` means the value is set when the service is created and cannot be changed afterwards. `description` is optional |
