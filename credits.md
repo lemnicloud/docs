@@ -10,7 +10,7 @@ An operator can set `charge_credits` on one namespace. That runs the same charge
 
 ## Starting and resizing
 
-Creating a service, or raising its tier or cell count, needs the balance to cover one hour of every service that would then be running. The hour is the other running services plus this service's new price (`credits_per_hour` times cell count). A new service with no cell count counts as one.
+Creating a service, or raising its tier or cell count, needs the balance to cover one hour of every service that would then be running. The hour is the other running services plus this service's new price (`credits_per_hour` times cell count), plus storage at its size now. A new service with no cell count counts as one.
 
 A change that lowers this service's hourly price is always allowed, even when the namespace is already committed to more than it has. A free tier or a cell count of zero adds nothing. A move to another tier with the same price still has to fit. A save that does not change the tier or the cell count, including a deploy, does not look at the balance. A system namespace is not checked. Nothing is deducted at save time.
 
