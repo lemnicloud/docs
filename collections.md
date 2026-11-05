@@ -244,6 +244,8 @@ See [namespaces.md](namespaces.md) for the model.
 
 Unique on (`namespace`, `user`). Personal namespaces accept only their own user as owner. A shared namespace must keep at least one owner.
 
+`GET /api/namespaces/{id}/members` returns each membership's id, role, name and handle to anyone who can read the namespace. It does not return email. The users collection stays private, so expanding `user` on a membership still cannot load another account.
+
 ## Services and deploys
 
 ### `services` · v0

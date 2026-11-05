@@ -120,7 +120,7 @@ Why denormalize: checking membership and role through two separate `@collection.
 
 ## Console and CLI
 
-- The console shows a current namespace in the sidebar. The profile page shows the account instead. The user's personal namespace is the default.
+- The console shows a current namespace in the sidebar. The profile page shows Back and Profile instead. The user's personal namespace is the default.
 - URLs include the namespace: `/app/ns/<slug>/services/<service>`.
-- A shared namespace's Members page adds existing accounts by exact handle, changes roles and removes members. Owners can grant and revoke ownership. Admins can manage admins, developers and viewers but cannot change owners. The final owner cannot be demoted or removed. A personal namespace has no Members page, because it always has exactly one member.
+- A shared namespace's Members page lists each member by name and handle, adds existing accounts by exact handle, changes roles and removes members. Email is not shown. Owners can grant and revoke ownership. Admins can manage admins, developers and viewers but cannot change owners. The final owner cannot be demoted or removed. A personal namespace has no Members page, because it always has exactly one member.
 - The CLI takes `--namespace` / `-n`, falling back to the namespace set with `angel ns use <slug>`, then the personal namespace.
