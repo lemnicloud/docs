@@ -712,7 +712,7 @@ Status as of November 2026, in the order planned:
 
 1. **Done.** One host: backend, operator-defined tiers and runtimes, Git and single-file editor sources, build scripts, configuration injection, the watch endpoint, and releases becoming running jails. Runs on arm64 and amd64 hosts.
 2. **Done.** load-balancer: admin-installed Caddy registered by URL, the backend's edge reconciler, certificates (DNS-challenge wildcard, certificate files, or on demand), `tls/ask`.
-3. **Done except member management.** frontend: sign in and sign up, namespaces (create, limits, delete, a read-only member list), services (deploy, cells and scaling, environment variables, volumes, networks), tier groups. Adding, changing and removing members happens in PocketBase at `/_/` for now.
+3. **Done.** frontend: sign in and sign up, namespaces (create, limits, delete and role-based member management), services (deploy, cells and scaling, environment variables, volumes, networks), tier groups.
 4. **In progress.** Observability: runners send logs to VictoriaLogs, and the Logs & monitoring tab's Grafana org has a VictoriaLogs datasource and a VictoriaMetrics datasource. The console has no Logs tab of its own.
 5. **Not started.** Deploy keys for private repositories (a token in the `https://` URL works today), git push webhooks, CLI.
 6. **Not started**, beyond runner heartbeats. Multiple hosts and pools: WireGuard between hosts, a scheduler across runners, `zfs send` of releases, rescheduling.
@@ -727,7 +727,6 @@ These pieces are planned and kept here:
 - **More than one machine.** A service runs on one machine, and so does any disk attached to it (item 6).
 - **Wake on the first request.** A stopped service stays stopped until you start it. Waking it when traffic arrives is scale-to-zero (item 8).
 - **Scheduled jobs.** A service that starts on a schedule, then exits when the job is done, is not built. The `cron` type can be stored. The runner does not start it (item 8).
-- **Managing members.** Adding and removing people in a namespace is done in PocketBase at `/_/` for now (item 3).
 
 Also built along the way: namespace limits and the switch for namespace creation, verified-only writes, per-tier disk throttles and network caps, runtime minimum tiers and required environment variables, and weekly runtime rebuilds.
 

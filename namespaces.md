@@ -118,4 +118,5 @@ Why denormalize: checking membership and role through two separate `@collection.
 
 - The console always shows a current namespace, selected in the top bar. The user's personal namespace is the default.
 - URLs include the namespace: `/app/ns/<slug>/services/<service>`.
+- A shared namespace's Members page adds existing accounts by exact handle, changes roles and removes members. Owners can grant and revoke ownership; admins can manage admins, developers and viewers but cannot change owners. The final owner cannot be demoted or removed. Personal namespaces remain read-only because they always have exactly one member.
 - The CLI takes `--namespace` / `-n`, falling back to the namespace set with `angel ns use <slug>`, then the personal namespace.
