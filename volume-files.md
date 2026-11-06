@@ -14,7 +14,7 @@ All paths are relative to the selected volume; empty path denotes its root.
 Authentication uses the existing user Authorization header, except redeemed
 single-use download tickets. Authorization is checked against the volume's
 namespace `writers`, not a client-supplied namespace or Unix identity. Files are
-owned by the existing `svc` UID/GID 1000. Changes require verified email, matching
+owned by the existing `svc` UID/GID 1000. Changes require an approved account, matching
 other console mutations. Reads and downloads do not require verification.
 
 - `POST /api/volumes/{id}/files`: JSON operation. `op` is `list`, `read`, `write`,

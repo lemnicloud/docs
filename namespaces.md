@@ -25,7 +25,7 @@ A personal namespace is internal to its user:
 
 - Namespace slugs are unique DNS labels of at most 24 characters, with no `--`: `^[a-z0-9]+(-[a-z0-9]+)*$`. User handles have the same rules, because a personal namespace's slug is its user's handle.
 - Handles and shared namespace slugs share one name space, so a team cannot take a slug that looks like someone's personal namespace, and vice versa.
-- Reserved slugs: `system`, `admin`, `api`, `app`, `www`, `root`. A handle or slug may start with `angel`.
+- A handle can't change after sign-up, because it is the personal namespace's slug. Reserved slugs: `system`, `admin`, `api`, `app`, `www`, `root`. A handle or slug may start with `angel`.
 - Service names are unique within a namespace. A web service's hostname is `<name>.<namespace slug>.<services domain>` (see [architecture.md](architecture.md#domains)). The namespace owns the service. The name itself is not prefixed. The old `<name>--<slug>` host is not served.
 
 ## Pictures
@@ -43,7 +43,7 @@ A personal namespace shows its user's profile picture. Changing the picture on t
 
 A shared namespace must always have at least one owner. Platform operators can manage any namespace's members, owners included, but never leave a namespace without an owner.
 
-Roles apply to verified users only. Until an operator verifies an account (`verified` on the user, in PocketBase at `/_/`; there's no email verification yet), the user can read whatever their roles allow but can't create, change or delete anything or deploy, in any namespace, their personal one included.
+Roles apply to approved users only. Until an operator approves an account (`approved` on the user, in PocketBase at `/_/`), the user can read whatever their roles allow but can't create, change or delete anything or deploy, in any namespace, their personal one included.
 
 ## Deleting shared namespaces
 
@@ -53,7 +53,7 @@ An owner (or a platform operator) deletes a shared namespace from its Settings p
 
 `platform_config` `namespaces.user_creation` (scope `global`, `true` or `false`) is an on/off switch for users creating shared namespaces. Unset means on. When it's off, the API refuses a user's create with 403 and the console hides "Create namespace". Operators still create shared namespaces in PocketBase at `/_/`.
 
-A single user can be allowed while that switch is off. Operators set `namespace_creator` on the user in PocketBase at `/_/`. The user cannot set it. The account still has to be verified. `GET /api/platform/info` then reports `namespace_creation` true for that user, and the console shows "Create namespace" to them.
+A single user can be allowed while that switch is off. Operators set `namespace_creator` on the user in PocketBase at `/_/`. The user cannot set it. The account still has to be approved. `GET /api/platform/info` then reports `namespace_creation` true for that user, and the console shows "Create namespace" to them.
 
 An operator who creates a namespace doesn't become a member. They add its owners as `namespace_members` with role `owner`. Personal namespaces are unaffected: every user still gets one.
 

@@ -81,7 +81,7 @@ Pending DNS is checked approximately every five minutes; verified DNS hourly. Fa
 | `POST /api/services/{id}/domains/{domain}/check` | Verified namespace admin | Check the CNAME or TXT record, then return the current binding |
 | `PUT /api/services/{id}/domains/{domain}/verification` | Verified namespace admin | `{ "method": "cname" }` or `{ "method": "txt" }`. Clears verification when the method changes |
 | `PUT /api/services/{id}/domains/{domain}/redirect` | Verified namespace admin | `{ "enabled": true }` redirects the service hostname to this verified domain and turns it off for the service's other domains. `{ "enabled": false }` turns it off |
-| `PUT /api/services/{id}/domains/{domain}/certificate` | Verified namespace admin | Upload `{ "certificate": "<PEM chain>", "private_key": "<PEM>" }`, at most 128 KiB each |
+| `PUT /api/services/{id}/domains/{domain}/certificate` | Approved namespace admin | Upload `{ "certificate": "<PEM chain>", "private_key": "<PEM>" }`, at most 32 KiB each. A namespace can have 10 uploaded certificates and 100 custom domains |
 | `DELETE /api/services/{id}/domains/{domain}/certificate` | Verified namespace admin | Delete the uploaded pair and switch to automatic HTTPS |
 | `DELETE /api/services/{id}/domains/{domain}` | Verified namespace admin | Remove a binding |
 

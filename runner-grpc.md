@@ -120,7 +120,7 @@ When the release has a build script, also `build_script`, `root_dir`, `runtime_v
 
 ### Cell
 
-`id`, `service_id`, `service_name`, `namespace_id`, `log_account_id`, `slot`, `desired_state`, `release_id`, `commit_sha`, `runtime_version_id`, `root_dir`, `entrypoint`, `port`, `health_path`, `placed_resources` (raw JSON or `null`), `network`, `volumes`, `application`, `tree_id`, `env`.
+`id`, `service_id`, `service_name`, `namespace_id`, `log_account_id`, `slot`, `desired_state`, `release_id`, `commit_sha`, `runtime_version_id`, `root_dir`, `entrypoint`, `port`, `placed_resources` (raw JSON or `null`), `network`, `volumes`, `application`, `tree_id`, `env`.
 
 `tree_id` is the release dataset id, and is empty for an application runtime. `application` is the runtime's application flag.
 

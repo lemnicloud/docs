@@ -17,7 +17,8 @@ Conventions:
 | Field | Type | Notes |
 |---|---|---|
 | `email`, `password` | auth | PocketBase built-ins |
-| `verified` | bool | PocketBase built-in. Only verified users create or change anything; operators set it in PocketBase at `/_/` (there's no email verification yet) |
+| `verified` | bool | PocketBase built-in. PocketBase's email and sign-in flows can set it, so it grants nothing here |
+| `approved` | bool | Only approved users create or change anything. Operators set it in PocketBase at `/_/`. Users can read it and can't set it |
 | `name` | text, required | Full name, at most 255 characters. Accounts that had none were set to their handle |
 | `avatar` | file | Profile picture. JPEG, PNG, SVG, GIF or WebP, up to 5 MB. One file |
 | `handle` | text, unique | DNS label of at most 24 characters, with no `--`; also the slug of the user's personal namespace |
@@ -38,7 +39,6 @@ Hooks: on create, creates the user's personal namespace and owner membership in 
 | `allocatable_cpu`, `allocatable_memory` | number | The runner's reported CPUs and memory times the pool's overcommit ratios |
 | `jail_subnet` | text | Its /24 from `100.96.0.0/11`, split into a /31 per cell |
 | `private_address` | text | Address on the private network |
-| `labels` | json | |
 | `last_heartbeat` | date | |
 | `applied_revision` | number | The config revision the runner last applied, from its heartbeat |
 | `repo_usage` | json | Per namespace id: `{"used": <bytes>, "services": {"<service id>": <bytes>}}`. `used` is `repos/<namespace>` plus a checkout still at the old `repos/<service>` path. Each service figure is `repos/<namespace>/<service>`, including its git store and release trees. A plain number is an older report of the namespace total only. Sent with the heartbeat. Ignored by the config revision |
@@ -52,8 +52,6 @@ Caddy servers the admin installed and registered. Not an auth collection: nothin
 |---|---|---|
 | `name` | text, unique | |
 | `admin_url` | url | Caddy's remote admin endpoint, on a private address |
-| `server_cert_fingerprint` | text | Expected certificate of the admin endpoint |
-| `client_key_ref` | text | The backend-generated client key Caddy's `access_control` trusts; the private key never leaves the backend |
 | `admin_block` | json | The edge's own `admin` config, re-sent in every load so remote admin stays on |
 | `applied_revision` | number | Last config revision Caddy accepted |
 | `last_contact`, `last_error` | date / text | |
@@ -125,7 +123,6 @@ The `namespaces.*` values and the VictoriaLogs URL are checked on save. Runners 
 | `name` | text, unique | Never shown to users; they see the pool's tier groups |
 | `cpu_overcommit` | number | |
 | `memory_overcommit` | number | Above `1.0` oversells memory: cells' caps can exceed the runner's RAM, and the host may swap cell memory out under pressure |
-| `labels` | json | |
 
 ### `pool_join_tokens` · v0
 
@@ -197,7 +194,6 @@ Users can read enabled tiers they are allowed to use.
 | `required_envs` | json | Variables a service must set before it deploys: `{"POSTGRES_USER": {"default": "postgres", "description": "Database role"}, "POSTGRES_PASSWORD": {"secret": true, "immutable": true, "description": "Used on first start"}}`. `secret` means the value has to be stored as a secret. `immutable` means the value is set when the service is created and cannot be changed afterwards. `description` is optional. `default` is an optional starting value the console fills in when the service is created. The user can change it before the first save. It is visible to users, so it is not a place for a real secret |
 | `smoke_tests` | json | Commands that must pass before a version is published |
 | `pools` | → runner_pools (many) | Pools to build it for |
-| `audit_policy` | select | `warn`, `fail` |
 | `enabled` | bool | |
 | `definition_hash` | text | Computed by a hook over the fields that affect the template |
 
@@ -270,8 +266,7 @@ Unique on (`namespace`, `user`). Personal namespaces accept only their own user 
 |---|---|---|
 | `namespace` | → namespaces | |
 | `name` | text | DNS label of 3 to 37 characters, unique per namespace. A web service's hostname is `<name>.<namespace slug>.<services domain>` |
-| `type` | select | `web` (public HTTPS on its port), `private` (an application's port, reachable only from its network), `worker` (no port), `cron` |
-| `cron_schedule` | text | `cron` services only |
+| `type` | select | `web` (public HTTPS on its port), `private` (an application's port, reachable only from its network), `worker` (no port) |
 | `repo_url` | text | `https://` only, with a host and a repository path, optionally `user:token@`; checked by a hook; required except for application services, which have none |
 | `ref` | text | Default `master` |
 | `root_dir` | text | Default `/` |
@@ -279,12 +274,10 @@ Unique on (`namespace`, `user`). Personal namespaces accept only their own user 
 | `entrypoint` | text | Required; runs exactly as given, for example `./bin/server` |
 | `build_script` | text | Optional; run after each checkout in a build jail (see architecture.md, Builds) |
 | `port` | number | Default `3000` |
-| `health_path` | text | `web` services |
 | `tier` | → tiers | |
 | `network` | → networks | The private network it's in, if any; see [networks.md](networks.md) |
 | `edge_configs` | → edge_configs | Handlers on a web service's public route. Writers update it. A new service starts with every config that has `default_enabled` |
-| `autostart` | bool | Wake on request when scaled to zero (later) |
-| `desired_state` | select | `running`, `stopped`; set by the user |
+| `desired_state` | select | `running`, `stopped`; set by the user. A stopped service runs no cells and takes nothing from its namespace's limits |
 | `cell_count` | number | How many cells to run (0–100); default 1 |
 | `release` | → releases | The release its cells should run; written by the backend only |
 | `env_version` | number | Bumped on every change to its variables; written by the backend only |
@@ -314,6 +307,8 @@ A cell is the smallest unit of deployment: one jail running one release of a ser
 Status reports touch only the runner-reported fields, so they don't bump the config revision.
 
 ### `env_vars` · v0
+
+A service can have up to 200 variables and 256 KB of them. A namespace's variables, counted once per cell, can take up to 4 MB: they go to the runner in a snapshot shared with other tenants. Names starting with `LD_` are refused.
 
 A service's environment variables. Readable by the namespace; written only through `PUT /api/services/{id}/env`, which replaces the whole set and makes one release.
 
@@ -466,6 +461,6 @@ A network can't be deleted while a service is in it. Services join one through `
 | `storage_keys` | No collection API | Namespace admins through `/api/namespaces/{id}/storage-keys`. The secret is returned only on create |
 | Runner-owned fields on `releases`, `cells`, `runtime_versions` | | The assigned runner only (`runner = @request.auth.id`) |
 
-Every user write above also needs a verified account: a hook refuses an unverified user's create, update or delete on `namespaces`, `namespace_members`, `services`, `networks` and `volumes` with 403, and so do `POST /api/services/{id}/deploy` and `PUT /api/services/{id}/env`. Reads are unaffected, and the backend still creates an unverified user's personal namespace at sign-up.
+Every user write above also needs an approved account: a hook refuses an unapproved user's create, update or delete on `namespaces`, `namespace_members`, `services`, `networks` and `volumes` with 403, and so do `POST /api/services/{id}/deploy` and `PUT /api/services/{id}/env`. Reads are unaffected, and the backend still creates an unapproved user's personal namespace at sign-up.
 
 Logs and metrics are not stored in PocketBase; they go to VictoriaLogs and VictoriaMetrics.

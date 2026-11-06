@@ -19,7 +19,7 @@ Related docs:
 
 ```
 namespace          who owns it
-└─ service         git or one editor file, plus how to run it (type: web | worker | cron)
+└─ service         git or one editor file, plus how to run it (type: web | worker)
    ├─ release      one immutable source snapshot and environment, on one runtime version
    ├─ deployment   rolling the service's cells onto a new release (a deploy or a variable change)
    └─ cell         the smallest unit of deployment: one jail running one release of the service
@@ -28,7 +28,7 @@ runner pool        a group of runners with the same specification, for example a
 tier               a named cell size (CPU, memory, limits) tied to one runner pool, for example x1
 ```
 
-- **Service types:** `web` services get a subdomain and receive HTTP traffic. `worker` services run continuously with no route. `cron` services start a cell at each scheduled time and stop it when the process exits.
+- **Service types:** `web` services get a subdomain and receive HTTP traffic. `worker` services run continuously with no route.
 - **Cells.** A service runs as `cell_count` identical cells, each one jail. Scaling means more cells (or a bigger tier). A cell never changes: a new release or new variables mean new cells, rolled in slot by slot, with the old cell in a slot stopped only once its replacement is healthy. On the dev VM, rolling 3 cells took 2–4s with no failed requests under load.
 - **"service" means an angelcloud service** in user-facing text. In runner code, which also deals with rc.d services and `service(8)`, use "workload" for what a service runs inside a jail.
 
@@ -74,8 +74,8 @@ Shared types live in the backend's `api` package (`angelcloud/backend/api`), whi
 
 ## Domains
 
-- **Console:** `angelcloud.example`. `/` is the public landing page. The backend reads `landing.html` and, on each request, fills the sizes block (a grid of size cards per tier group) and the sample host from `services.domain`. It fills that same host into the console's `index.html`. `/app/*` serves the console's static files, `/api/*` and `/_/*` go to PocketBase.
-- **Services:** `<service>.<namespace slug>.<services domain>`, for example `odoo.acme.apps.example` when `services.domain` is `apps.example`. A separate parent from the console, so services cannot set cookies on the console domain. Add that parent to the Public Suffix List later so services cannot set cookies for each other. Only `web` services get a hostname and routes. `worker` and `cron` services have none. The service name and the namespace slug are separate labels. `my-app` in `acme` is `my-app.acme`, and `web` in `app-acme` is `web.app-acme`. The old one-label form `<name>--<slug>` is not served.
+- **Console:** `angelcloud.example`. `/` is the public landing page. The backend reads `landing.html` and, on each request, fills the sizes block (a grid of size cards per tier group) and the sample host from `services.domain`. It fills that same host into the console's `index.html`. `/app/*` serves the console's static files, `/api/*` and `/_/*` go to PocketBase. With a certificate browsers trust (a DNS provider, certificate files, or ACME), plain HTTP on the console and S3 hostnames redirects to HTTPS and the console sends HSTS. Without one, for example on the dev VM with Caddy's internal CA, plain HTTP keeps serving them.
+- **Services:** `<service>.<namespace slug>.<services domain>`, for example `odoo.acme.apps.example` when `services.domain` is `apps.example`. A separate parent from the console, so services cannot set cookies on the console domain. Add that parent to the Public Suffix List later so services cannot set cookies for each other. Only `web` services get a hostname and routes. `worker` services have none. The service name and the namespace slug are separate labels. `my-app` in `acme` is `my-app.acme`, and `web` in `app-acme` is `web.app-acme`. The old one-label form `<name>--<slug>` is not served.
 - Service names are unique within a namespace, not across the platform. They are DNS labels of 3 to 37 characters (`^[a-z0-9][a-z0-9-]{1,35}[a-z0-9]$`). Slugs are at most 24 characters and cannot contain `--`. Those limits are unchanged. A few names are reserved (`www`, `api`, `admin`, `app`, `status`, ...).
 - Custom domains are optional, verified by a CNAME to the service hostname, and served with public Caddy on-demand TLS. Web services have a Custom Domains tab. See [custom-domains.md](custom-domains.md) for permissions, lifecycle and edge setup.
 
@@ -139,7 +139,6 @@ Runners being an auth collection means API rules like `runner = @request.auth.id
 - **Placement:** a service's first deploy places it on a runner in its tier's pool. Later deploys keep its cells on that runner, where its source tree and volumes live. v0 puts all of a service's cells on one runner.
 - **Rollout:** once a release is `ready`, the backend points the service at it and creates a new cell for every slot. When a slot's new cell is running and healthy, its old cell is set to stopped; the runner stops it and the cell record is deleted. The deployment succeeds when every slot has a healthy cell of the new release.
 - **Reaper:** marks runners dead after missed heartbeats and moves services without volumes to another runner.
-- **Cron services:** at each scheduled time, a cell is started; the runner stops it when the process exits.
 - **Personal namespaces:** a user-creation hook creates the user's personal namespace (see [namespaces.md](namespaces.md)).
 - **Shell:** `POST /api/services/{id}/shell` gives a namespace writer a ticket. The console opens `GET /api/shells/{ticket}`. The runner that hosts the cell receives `OpenShell` on its gRPC session and attaches on the Shell stream. The session is a pty running the runtime's `shell` as given, as `svc` on the lowest-numbered running cell, in the service's working directory, with that service's variables in the environment. An empty `shell` refuses the session. Bytes are copied and not stored. It ends when the console disconnects, or after 10 minutes without input. One shell per service.
 
@@ -178,7 +177,6 @@ Inside the runner, a built runtime version is a read-only ZFS dataset called a *
 | `min_cpu`, `min_memory_mb` | `0.5`, `512` | Smallest tier a service on this runtime may use. Zero means no minimum. Not part of the definition hash |
 | `smoke_tests` | `node --version`, `node -e "require('node:https')"` | Must pass in a throwaway jail before a version is published |
 | `pools` | `aarch64` | Runner pools to build it for |
-| `audit_policy` | (operator's choice) | What a known vulnerability in `pkg audit` does to a runtime version build: `warn` or `fail` |
 | `enabled` | yes | Disabled runtimes can't be chosen for new services; existing releases keep running |
 | `display_name`, `description`, `icon`, `sort_order` | `Node.js 24`, `Node.js 24 LTS with npm`, an SVG | What users see on the runtime card when they create a service. Presentation only: not part of the definition hash |
 | `example_entrypoint` | `node server.js` | The Entrypoint input's placeholder when this runtime is selected. Presentation only |
@@ -222,7 +220,7 @@ One runner in the pool builds:
 6. **Validate:**
    - `ldd` on every ELF file under `/usr/local`; any missing library fails the build. Ports assume a full base system: `node24` needs `libexecinfo.so.1`, which the minimal jail set lacks, and package dependencies don't say so.
    - The `smoke_tests` in a throwaway jail with no network.
-   - `pkg --rootdir <root> audit -F`, handled per `audit_policy`.
+   - `pkg --rootdir <root> audit -F`, recorded on the version's `audit`.
 7. **Publish:** snapshot `@ready`, `readonly=on`, and mark the `runtime_versions` record `ready` with its package list, size and audit result.
 
 On the dev VM, `node24` is 357 MB (npm pulls in Python for node-gyp).
@@ -266,6 +264,7 @@ release queued
 - **No rollback control yet.** The previous dataset is destroyed once nothing mounts it and it is not the service's current tree. To go back, users restore the previous Git revision or editor contents and deploy again.
 - **The binary must match the pool.** A statically linked binary only runs on the architecture it was built for, so a service's tier (and so its pool) decides which binary its repository must contain.
 - **Code and runtime are separate datasets.** Moving a service to a new runtime version only rolls its cells; nothing is checked out again.
+- **Checkouts run in the background,** four at a time, with a 15-minute deadline and a 60-second stall limit, so a slow repository host never holds up the runner. Anything called `.git` in a checkout is deleted and never read: a build can write there, and git runs as root. A repository URL can't name an IP address or localhost, but a name that resolves to a private address still gets through.
 - **Git runs on the host, not in the jail,** so credentials never enter tenant jails and runtimes don't need git installed. Later deploys are an incremental `git fetch`.
 - **HTTPS only, and the URL is never stored on disk.** The checkout has no remote configured: the runner passes the URL to each `git fetch` with credential helpers disabled, so an embedded token never lands in `.git/config`, which every cell can read at `/srv`. Errors are reported and logged with the token replaced by `***`.
 - **Failures are explained, not dumped.** A failed checkout reports a reason the service's owner can act on (authentication failed, repository not found, host unreachable, no such branch). Commands, paths and host names stay in the runner's log.
@@ -330,7 +329,6 @@ tiers   pool      cpu    memory
 |---|---|
 | `name` | Unique, for example `x86_64`. Users never see it, the architecture or capacity: they see the pool's tier groups |
 | `cpu_overcommit`, `memory_overcommit` | How far the scheduler may oversell a runner's CPU and memory. At `1.0` or below, cells' memory caps fit in RAM; above it, memory is oversold and cells can end up in swap (see [Tiers](#tiers)). |
-| `labels` | Free-form, for later placement rules (region, disk type) |
 
 - **Joining a pool:** each pool has join tokens. A new runner registers with a token and is assigned to that token's pool, so the runner's bootstrap file still holds only the backend URL, node ID and credential.
 - **One architecture per pool, set by its runners:** a service's binary has to run on every runner its cells can land on. Operators don't enter it: each runner reports its `machine_arch` (`uname -p`), CPU count and memory when it registers, the first runner sets the pool's architecture, and the backend refuses a runner whose architecture differs from the pool's other runners.
@@ -478,7 +476,7 @@ c<cell>g<n> {                                       # jail name: cell ID plus st
   allow.raw_sockets = 0; allow.mount = 0; allow.chflags = 0; allow.mlock = 0; ...
   exec.clean;
   exec.created    = "/bin/sh /var/db/angel/jails/<cell>.rctl";     # host side, before exec.start
-  exec.start      = "/bin/sh /var/run/start.sh";      # network setup, load the env file, daemon(8) runs the entrypoint as svc
+  exec.start      = "/bin/sh /var/run/start.sh";      # network setup, daemon(8) runs a shell as svc that loads the env file and execs the entrypoint
   exec.stop       = "/bin/sh /var/run/stop.sh";       # SIGTERM to daemon(8), which forwards it
   stop.timeout    = 30;
   exec.poststop   = "/sbin/ifconfig aj12a destroy";   # host side
@@ -493,7 +491,7 @@ Everything else is a small set of commands: `zfs clone/snapshot/destroy/set`, `i
 |---|---|---|---|
 | `/srv` | `repos/<namespace>/<service>/<release>` | ro | That cell's release. An application mounts the empty `repos/<namespace>/<service>` |
 | `/srv/<path>` | the volume's dataset | rw, owned by `svc` | Service data |
-| `/var/run` | `/var/run/angel/<cell>` (tmpfs) | rw, searchable by the service user; regular files root-only | Start/stop scripts, the env file, linker hints, `daemon(8)` pid files, and the mode `0666` `/var/run/log` socket |
+| `/var/run` | `/var/run/angel/<cell>` (tmpfs) | rw, root-owned and searchable by the service user; regular files root-only, except the env file, which only the service user reads | Start/stop scripts, the env file, linker hints, `daemon(8)` pid files, and the mode `0666` `/var/run/log` socket |
 
 **Open:** scratch space for the service itself (`/tmp`). tmpfs inside the jail isn't charged to the jail's memory by rctl, so it would need a fixed `size=` limit counted at placement; the alternative is a small per-jail dataset with a platform-set quota.
 
@@ -573,7 +571,7 @@ Services are configured the way Heroku, Fly and Render do it: with **environment
 - **Every change is a release.** Like `heroku config:set`, changing the variables makes a new release of the running code (same commit, `reason: env`) and rolls the cells onto it without downtime. There is no reload-in-place: a process sees its environment once, at start.
 - **The platform's variables always win:** `PORT`, `ANGEL_SERVICE_ID`, `ANGEL_SERVICE_NAME`, `ANGEL_RELEASE_VERSION`, `ANGEL_GIT_COMMIT`, `ANGEL_CELL_ID`, `ANGEL_CELL_SLOT`, and the account basics (`HOME`, `USER`, `PATH`, `SHELL`). Names starting with `ANGEL_`, and those, are refused for user variables. Precedence: runtime `envs` < user variables < platform variables.
 - **A runtime can require variables** (`required_envs`). A deploy, and any save of the service's variables, is refused until each one is set and non-empty. One marked `secret` has to be stored as a secret. One marked `immutable` is stored with that flag on its `env_vars` row. The first save sets the value. A later save cannot change it, and the flag is never cleared. The variable can be removed once the runtime no longer requires it. A name the runtime already sets in `envs` can't also be required. `default` is a starting value the console fills in when the service is created. The user can change it. The backend still requires the variable to be saved. A default is visible to users.
-- **Delivery into the jail:** the runner writes the complete environment to an env file in the cell's private directory on host tmpfs (never ZFS), mounted at `/var/run` inside the jail. The directory is searchable by the service user so it can read the linker hints; the env file itself is readable by root only. The jail's start script loads it and starts the entrypoint under `daemon(8)` as `svc`, so the process gets the variables in its environment but can't read the file. Tested on the dev VM, including a secret.
+- **Delivery into the jail:** the runner writes the complete environment to an env file in the cell's private directory on host tmpfs (never ZFS), mounted at `/var/run` inside the jail. The directory is searchable by the service user so it can read the linker hints; the env file is owned by `svc` with mode `0400`. The jail's start script runs as root and never loads it: `daemon(8)` runs a shell as `svc`, and that shell loads the file before starting the entrypoint. Root must never run a program with a service's variables set, because `LD_PRELOAD` would load the service's code as root. Builds and console shells get the same variables on a pipe, read by a shell inside the jail, and `jexec` on the host gets none of them.
 
 ## Networking
 
@@ -619,6 +617,7 @@ pass all                                              # host traffic
 block log on angel                                    # default deny on every jail's interface (group "angel")
 block in quick log on angel from urpf-failed          # anti-spoofing
 pass  in quick on angel proto { udp tcp } to 100.96.0.53 port 53
+block in quick log on angel to ($ext_if)              # the host's address, which <private> misses when it's public
 block in quick log on angel to <private>
 anchor "angel/*"                                      # per-jail: allow egress, allow the edge to the service port
 ```
@@ -726,9 +725,9 @@ These pieces are planned and kept here:
 - **Charts.** Usage charts are item 4.
 - **More than one machine.** A service runs on one machine, and so does any disk attached to it (item 6).
 - **Wake on the first request.** A stopped service stays stopped until you start it. Waking it when traffic arrives is scale-to-zero (item 8).
-- **Scheduled jobs.** A service that starts on a schedule, then exits when the job is done, is not built. The `cron` type can be stored. The runner does not start it (item 8).
+- **Scheduled jobs.** A service that starts on a schedule, then exits when the job is done, is not built.
 
-Also built along the way: namespace limits and the switch for namespace creation, verified-only writes, per-tier disk throttles and network caps, runtime minimum tiers and required environment variables, and weekly runtime rebuilds.
+Also built along the way: namespace limits and the switch for namespace creation, approved-only writes, per-tier disk throttles and network caps, runtime minimum tiers and required environment variables, and weekly runtime rebuilds.
 
 ## Open decisions
 
