@@ -62,19 +62,19 @@ before retrying a change: its final status may be unknown.
 
 ## Runner bridge
 
-The browser routes stay HTTP. The backend sends each operation to the volume's runner on the open gRPC session. Metadata results come back on that session. Uploads and downloads use the Transfer stream, in 32 KiB chunks, with a 90 second idle limit. The control plane does not store the bytes.
+The browser routes stay HTTP. The backend sends each operation to the volume's runner on the open gRPC session. Metadata results come back on that session. Uploads and downloads use the Transfer stream, in 1 MiB chunks, with a 90 second idle limit. The control plane does not store the bytes.
 
-Dispatch needs a fresh runner heartbeat, a gRPC session seen within 75 seconds, and fewer than 16 operations for that runner. An unavailable runner, a session outside that window, or shutdown is 503. The cap is 429. Transfer checks the volume assignment and the original user's access again before bytes move. The runner checks its latest snapshot before it opens the volume. All file operations on a volume are serialized, including reads. A browser disconnect cancels the operation. Cancellation cannot undo work already committed. Completed batch items stay completed. Reconciliation uses the same per-volume lock without waiting while holding its global mutex. It retries dataset resize and destruction on a later pass.
+Dispatch needs a fresh runner heartbeat, a gRPC session seen within 75 seconds, and fewer than 64 operations for that runner. An unavailable runner, a session outside that window, or shutdown is 503. The cap is 429. Transfer checks the volume assignment and the original user's access again before bytes move. The runner checks its latest snapshot before it opens the volume. List, stat, and download share the volume lock. Writes, deletes, copies, and the console file browser take it exclusively. A browser disconnect cancels the operation. Cancellation cannot undo work already committed. Completed batch items stay completed. Reconciliation uses the same per-volume lock without waiting while holding its global mutex. It retries dataset resize and destruction on a later pass. S3 access is described in [s3.md](s3.md).
 
 ## Filesystem behavior
 
 The runner opens the ZFS dataset mountpoint, then accesses each path component
 through directory descriptors using `openat` and `O_NOFOLLOW`. Absolute paths,
-parent traversal, root mutation, and `.angel-file-*` names are rejected. Symlinks
+parent traversal, root mutation, and any path component whose name starts with `._angelcloud` are rejected. Symlinks
 are listed but never followed or copied. Rename/delete operate on the link itself.
 Special files cannot be opened, copied, moved, or deleted through this API.
 
-Uploads and text saves stage in a temporary file within the destination directory,
+Uploads and text saves stage under `._angelcloud-storage/upload` in the destination directory,
 assign svc ownership, preserve an overwritten regular file's mode, sync, and publish.
 New regular files use hard-link publication to avoid overwriting a destination
 created concurrently. Copies stage their complete tree before publication;
@@ -87,8 +87,7 @@ lock out a live application's own filesystem changes.
 
 Temporary staging is removed on ordinary error/cancellation. Regular file replacements use atomic rename. Directory replacements
 move the old target aside until the new target is published, then remove it. A process crash
-can leave reserved `.angel-file-*` artifacts; administrators should inspect them
-before cleanup, since a replacement backup can contain original data. A failed
+can leave a file under `._angelcloud-storage/upload`. Those names are omitted from listings and refused by stat, read, write, delete, rename, and copy. A failed
 cleanup must not be mistaken for an application-consistent rollback.
 
 Attached volumes remain writable in the manager. The UI explicitly notes that

@@ -102,6 +102,7 @@ The keys the backend reads, all with scope `global`. Values are JSON: a string, 
 |---|---|---|---|
 | `services.domain` | string, for example `"apps.example.com"` | Web services are served at `<name>.<namespace slug>.<services.domain>`. The old `<name>--<slug>` host is not served | Required for the edge |
 | `console.host` | string, for example `"console.apps.example.com"` | The console's hostname on the edge (with the edge's `console_upstream`) | No console route |
+| `storage.domain` | string, for example `"s3.example.com"` | S3 endpoint parent. Clients use `https://<namespace slug>.<storage.domain>`. See [s3.md](s3.md) | Endpoint off |
 | `edge.tls_ask_url` | string, for example `"http://127.0.0.1:3000/internal/tls/ask"` | On-demand certificates, gated by this URL, when the edge has neither a DNS provider nor certificate files | No on-demand certificates |
 | `edge.tls_issuer` | `"acme"` | Who issues on-demand certificates | Caddy's internal CA |
 | `namespaces.user_creation` | `true` or `false` | Whether every user can create shared namespaces. A user with `namespace_creator` can still create one when this is `false`. See [namespaces.md](namespaces.md#creating-shared-namespaces) | `true` |
@@ -412,10 +413,26 @@ Persistent storage a namespace owns. See [architecture.md](architecture.md#volum
 | `status` | select | `pending`, `ready`, `failed`; reported by the runner |
 | `used_bytes` | number | Reported by the runner |
 | `last_error` | text | Reported by the runner |
+| `s3` | bool | Volume is an S3 bucket when true, ready, and not deleted. Default false. Writers set it. See [s3.md](s3.md) |
+| `public` | bool | Anonymous HeadObject and GetObject while `s3` is true. Default false. Has no effect while `s3` is false |
 
 Readers can list and view; writers create, attach, detach, resize and delete. `runner`, `desired_state`, `status`, `used_bytes` and `last_error` are written only by the backend and runners. The record is removed once the runner reports the dataset destroyed.
 
 `cells.mounts` records the volumes a cell was created with (`[{volume, path}]`); a service whose attachments differ gets new cells.
+
+### `storage_keys`
+
+A namespace admin's S3 credential. The secret is a hidden field, returned only by the create route, because SigV4 needs the raw secret. There are no collection API rules. Create, list, and revoke go through `/api/namespaces/{id}/storage-keys`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `namespace` | → namespaces | Deleted with the namespace |
+| `name` | text | Up to 64 characters, chosen by the admin |
+| `access_key_id` | text | `ac` plus 18 random hex characters, unique |
+| `secret` | text, hidden | Returned only on create |
+| `created_by` | → users | The admin who created it |
+
+One key can read and write every S3-enabled ready volume in that namespace. See [s3.md](s3.md).
 
 ### `networks`
 
@@ -446,6 +463,7 @@ A network can't be deleted while a service is in it. Services join one through `
 | `tier_groups`, `tiers`, `runtimes` | Any signed-in user (enabled, public tiers; enabled runtimes) | Platform operators |
 | `edge_configs` | Any signed-in user | Platform operators. Namespace writers turn one on or off through `services.edge_configs` |
 | `platform_config`, `runner_pools`, `pool_join_tokens`, `runtime_versions` | Platform operators | Platform operators; `runtime_versions` by the building runner |
+| `storage_keys` | No collection API | Namespace admins through `/api/namespaces/{id}/storage-keys`. The secret is returned only on create |
 | Runner-owned fields on `releases`, `cells`, `runtime_versions` | | The assigned runner only (`runner = @request.auth.id`) |
 
 Every user write above also needs a verified account: a hook refuses an unverified user's create, update or delete on `namespaces`, `namespace_members`, `services`, `networks` and `volumes` with 403, and so do `POST /api/services/{id}/deploy` and `PUT /api/services/{id}/env`. Reads are unaffected, and the backend still creates an unverified user's personal namespace at sign-up.

@@ -14,4 +14,5 @@ Design documents for angelcloud.
 - [frontend.md](frontend.md): console stack, design system, and the public landing page
 
 - [Volume file manager](volume-files.md): browser, transfers, editor, and runner protocol.
+- [S3 API](s3.md): volume buckets, storage keys, and the namespace endpoint.
 - [Runner control](runner-grpc.md): the gRPC session between the backend and a runner, including snapshots, files, and shells.

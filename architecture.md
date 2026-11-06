@@ -553,6 +553,7 @@ A checkout from before this layout is still `repos/<service>`, with its git meta
 - **No symlinks on the path.** fstab mounts are resolved on the host. If the repository contained `uploads -> /etc`, mounting at `<jail root>/srv/uploads` would follow the link on the host and mount over the host's `/etc`. Before mounting, the runner checks every component of the path with `lstat` and refuses to start the cell if one is a symlink or a file, with a message the service's owner can act on.
 - **Size:** volumes can grow, never shrink; the runner updates the `refquota` in place, without a restart. The runner reports each volume's used space.
 - **Deleting** is refused while a volume is attached. Once detached, deleting marks it `deleted`; its runner destroys the dataset and reports back, and only then is the record removed. A volume missing from a runner's desired state is never destroyed, so a bug or an incomplete snapshot can't wipe data.
+- **S3:** a ready volume can be turned into a bucket on `{namespace}.{storage.domain}`. See [s3.md](s3.md).
 - **Not yet:** snapshots and backups, moving a volume to another runner, and a per-namespace limit on the number of volumes. (A namespace's total volume size is limited; see [namespaces.md](namespaces.md#limits).)
 
 ## Configuration
