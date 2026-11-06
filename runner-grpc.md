@@ -1,7 +1,7 @@
 # Backend–runner gRPC migration plan
 
-Status: proposed implementation plan. This document describes the target design;
-the current HTTP/watch and WebSocket transports remain in production.
+Status: the runner reaches the backend over gRPC. `GET /internal/tls/ask` stays for Caddy.
+Browser HTTP and the console WebSocket stay. This document is the design the code follows.
 
 ## 1. Objective and scope
 
@@ -413,10 +413,10 @@ operators can identify every runner's active protocol and capabilities.
 
 ### Step 9 — Remove legacy runner transport
 
-- After all runners migrate and the rollback window closes, remove internal
-  runner watch/status/file/shell HTTP routes, polls and WebSocket adapters.
-- Keep unrelated edge TLS permission and browser routes. Retire collection-based
-  runner password login only when bootstrap/administrative usage is accounted for.
+- Runner register, heartbeat, watch, status, file, and shell HTTP routes are removed.
+  `GET /internal/tls/ask` stays for Caddy. Browser routes stay.
+- Retire collection-based runner password login only when bootstrap and administrative
+  usage is accounted for. gRPC `Authenticate` still checks that password.
 - Remove obsolete framing/dependencies only when no remaining consumer needs them.
 - Update architecture, installation, deployment, runner README, file-manager and
   shell documentation to describe implemented behavior rather than this proposal.
