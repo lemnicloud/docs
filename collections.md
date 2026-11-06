@@ -59,7 +59,7 @@ Caddy servers the admin installed and registered. Not an auth collection: nothin
 | `last_contact`, `last_error` | date / text | |
 | `private_address` | text | |
 | `tls_certificate`, `tls_key` | text | Paths on the edge host. When both are set, Caddy serves angelcloud's hostnames with these files instead of on-demand certificates |
-| `tls_dns_provider` | json | A Caddy DNS provider config (for example `{"name": "cloudflare", "api_token": "{env.CLOUDFLARE_API_TOKEN}"}`): one wildcard certificate for the services domain through the DNS challenge. Secret-looking values must be `{env.…}` placeholders |
+| `tls_dns_provider` | json | A Caddy DNS provider config (for example `{"name": "cloudflare", "api_token": "{env.CLOUDFLARE_API_TOKEN}"}`): one wildcard certificate per namespace that has a web service, `*.<slug>.<services domain>`, through the DNS challenge. Secret-looking values must be `{env.…}` placeholders |
 | `acme_email` | email | Contact for the ACME account |
 | `trusted_proxies` | json | CIDRs of a proxy in front of the edge (for example Cloudflare's ranges) |
 | `client_ip_header` | text | The header those proxies put the client's address in, for example `CF-Connecting-IP` |
@@ -100,7 +100,7 @@ The keys the backend reads, all with scope `global`. Values are JSON: a string, 
 
 | Key | Value | What it does | Unset |
 |---|---|---|---|
-| `services.domain` | string, for example `"apps.example.com"` | Web services are served at `<name>--<namespace slug>.<services.domain>` | Required for the edge |
+| `services.domain` | string, for example `"apps.example.com"` | Web services are served at `<name>.<namespace slug>.<services.domain>`. The old `<name>--<slug>` host is not served | Required for the edge |
 | `console.host` | string, for example `"console.apps.example.com"` | The console's hostname on the edge (with the edge's `console_upstream`) | No console route |
 | `edge.tls_ask_url` | string, for example `"http://127.0.0.1:3000/internal/tls/ask"` | On-demand certificates, gated by this URL, when the edge has neither a DNS provider nor certificate files | No on-demand certificates |
 | `edge.tls_issuer` | `"acme"` | Who issues on-demand certificates | Caddy's internal CA |
@@ -268,7 +268,7 @@ Unique on (`namespace`, `user`). Personal namespaces accept only their own user 
 | Field | Type | Notes |
 |---|---|---|
 | `namespace` | → namespaces | |
-| `name` | text | DNS label of 3 to 37 characters, unique per namespace. A web service's hostname is `<name>--<namespace slug>.<services domain>` |
+| `name` | text | DNS label of 3 to 37 characters, unique per namespace. A web service's hostname is `<name>.<namespace slug>.<services domain>` |
 | `type` | select | `web` (public HTTPS on its port), `private` (an application's port, reachable only from its network), `worker` (no port), `cron` |
 | `cron_schedule` | text | `cron` services only |
 | `repo_url` | text | `https://` only, with a host and a repository path, optionally `user:token@`; checked by a hook; required except for application services, which have none |

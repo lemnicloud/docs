@@ -7,7 +7,7 @@ This guide was put together from the repositories and the dev VM's configuration
 ## Requirements
 
 - FreeBSD 15 with ZFS (`zroot`).
-- A wildcard DNS name pointing at the host for service URLs, for example `*.apps.example.com`. For testing, sslip.io works without any DNS setup (`<name>--<namespace slug>.192-168-64-10.sslip.io`).
+- DNS pointing at the host for service URLs, one record per namespace: `*.<namespace slug>.<services domain>`, for example `*.acme.apps.example.com`. A single `*.apps.example.com` record does not answer service names. For testing, sslip.io works without any DNS setup (`<name>.<namespace slug>.192-168-64-10.sslip.io`).
 - On the build machine: Go and Node, with the `backend` and `runner` repositories side by side (the runner imports the backend's API package).
 
 On a host managed with per-service Ansible playbooks under `/data/srv/apps`, each component has one: `backend/deploy/angelcloud-backend.service/`, `load-balancer/deploy/angelcloud-caddy.service/`, `runner/deploy/angelcloud-runner.service/` and `log-ingest/deploy/angelcloud-caddy-vlogs.service/`. They replace steps 2 to 4 and 6. Their READMEs say what each needs in its folder first. Run them in this order: backend, Caddy, runner, then the access log collector.
@@ -73,7 +73,7 @@ For real certificates, see the load-balancer README ("Certificates"): a wildcard
 
 When Cloudflare proxies the services domain (and the edge only accepts Cloudflare's addresses), set on the edge record:
 
-- `tls_certificate`, `tls_key`: a Cloudflare origin certificate for `<services domain>` and `*.<services domain>`, saved on the host.
+- `tls_certificate`, `tls_key`: a Cloudflare origin certificate listing each `*.<namespace slug>.<services domain>` in use, plus the console hostname, saved on the host. `*.<services domain>` does not cover service hostnames.
 - `trusted_proxies`: Cloudflare's IPv4 and IPv6 ranges; `client_ip_header`: `CF-Connecting-IP`.
 - `console_upstream`: `127.0.0.1:3000`, plus `console.host` in `platform_config` (for example `"console.<services domain>"`), so the console is served through the edge.
 
@@ -118,7 +118,7 @@ When it starts, the runner registers, stores its credentials, gets its cell subn
 2. **New service**, with an `https://` git repository that contains a statically linked binary for the pool's architecture. `runner/spike/hello-static` is a minimal example: build it for the pool, commit the binary, and push it to an HTTPS git host.
 3. Set the entrypoint to that binary, keep port 3000, pick a tier group and tier, and deploy.
 
-The service is at `http://<name>--<namespace slug>.<services domain>/`.
+The service is at `http://<name>.<namespace slug>.<services domain>/`. The previous `<name>--<slug>` host is not served.
 
 ## Known gaps
 

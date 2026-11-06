@@ -5,7 +5,7 @@ Web services have a **Custom Domains** tab. Namespace readers can view bindings;
 ## Connect a subdomain
 
 1. Add an exact hostname such as `app.example.com` in the service's Custom Domains tab.
-2. Set its CNAME to the service hostname shown in the console, for example `hello--acme.angelapps.example`. Some DNS providers expect just `app` in the Name field.
+2. Set its CNAME to the service hostname shown in the console, for example `hello.acme.angelapps.example`. Some DNS providers expect just `app` in the Name field.
 3. Choose how ownership is verified (see below). With the default CNAME verification, disable proxying and CNAME flattening for this record. A/AAAA records pointing to the edge do not establish ownership. Apex domains and wildcard domains are not supported.
 4. Click **Check DNS**. Checks are limited to one per binding per 30 seconds. The backend also checks pending bindings periodically.
 5. After verification, Caddy receives the route and obtains a public certificate, or serves the uploaded one. The status becomes **Ready** only after the backend validates the certificate and reads the binding's marker from the local edge over HTTPS.
