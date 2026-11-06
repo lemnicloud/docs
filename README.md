@@ -14,3 +14,4 @@ Design documents for angelcloud.
 - [frontend.md](frontend.md): console stack, design system, and the public landing page
 
 - [Volume file manager](volume-files.md): browser, transfers, editor, and runner protocol.
+- [Runner gRPC migration](runner-grpc.md): proposed protocol, session lifecycle, file/shell streams, implementation steps, validation, and rollout.
