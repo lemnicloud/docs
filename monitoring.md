@@ -49,7 +49,7 @@ The org's id is kept in the namespace's `grafana_org_id`. Isolation comes from t
 | `monitoring.dashboard_uid` | `"leddgpb"` |
 | `monitoring.public_url` | `"https://angelmonitor.lemniskett.moe"`. Also what shows the tab in the console |
 
-Runners don't get `monitoring.*` keys in their watch snapshot, and changing one doesn't bump the revision.
+Runners don't get `monitoring.*` keys in their snapshot, and changing one doesn't bump the revision.
 
 The backend reaches Grafana at `monitoring.grafana_url`, so it runs on the monitoring host (or reaches it over WireGuard with Grafana listening there).
 

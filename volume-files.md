@@ -60,38 +60,11 @@ quota/disk exhaustion, and 503 for an unavailable/unready runner. Filesystem
 paths on the runner are not exposed in error messages. After a disconnect, refresh
 before retrying a change: its final status may be unknown.
 
-## Outbound runner bridge
+## Runner bridge
 
-Runners poll `GET /internal/file-operations` with runner authentication. A poll
-waits up to 50 seconds and returns 204 or a `FileOffer` containing an operation
-ID, assigned volume/namespace IDs, and `FileRequest`. A claimed offer is attached
-once at the runner-authenticated WebSocket
-`GET /internal/file-operations/{id}`. The backend verifies the runner assignment
-and current user authorization again at attachment. A different runner cannot
-claim the operation. The runner also checks its latest watch snapshot.
+The browser routes stay HTTP. The backend sends each operation to the volume's runner on the open gRPC session. Metadata results come back on that session. Uploads and downloads use the Transfer stream, in 32 KiB chunks, with a 90 second idle limit. The control plane does not store the bytes.
 
-The first poll advertises support for 75 seconds. A fresh runner with no recent
-file poll receives an update/reconnecting explanation. Attachment must complete
-within 20 seconds. At most 16 operations per runner may be pending/active. All
-file operations on a volume are serialized, including reads. Queued work is
-cancellable. Reconciliation uses the same per-volume lock without waiting while
-holding its global mutex; it retries dataset resize/destruction on a later pass.
-
-The WebSocket carries a binary `FileWire` stream. Each application frame is a
-one-byte kind plus four-byte big-endian payload length, then payload:
-
-1. JSON metadata (`FileResponse`), maximum 16 MiB.
-2. File bytes, maximum 32 KiB.
-3. End of transfer, empty payload.
-4. Heartbeat, empty payload.
-
-Uploads send bytes/end backend → runner; the runner sends a result after
-publication. Downloads send metadata with size, then bytes/end runner → backend.
-Other operations return JSON metadata. Both peers emit heartbeats every 15 seconds
-and use 90-second inactivity deadlines, without a total transfer duration limit.
-Bytes pass through bounded buffers; they are not stored by the control plane.
-Client disconnects close the bridge and cancel runner work. Cancellation cannot
-undo work already committed; completed batch items remain completed.
+Dispatch needs a fresh runner heartbeat, a gRPC session seen within 75 seconds, and fewer than 16 operations for that runner. An unavailable runner, a session outside that window, or shutdown is 503. The cap is 429. Transfer checks the volume assignment and the original user's access again before bytes move. The runner checks its latest snapshot before it opens the volume. All file operations on a volume are serialized, including reads. A browser disconnect cancels the operation. Cancellation cannot undo work already committed. Completed batch items stay completed. Reconciliation uses the same per-volume lock without waiting while holding its global mutex. It retries dataset resize and destruction on a later pass.
 
 ## Filesystem behavior
 
@@ -124,18 +97,16 @@ backup is performed implicitly. Replacing large files can temporarily require
 space for both versions; quota exhaustion leaves the existing file intact when
 it occurs during staging.
 
-## Rollout and validation
+## Validation
 
-No collection migration is required. Deploy the runner first, then backend and
-frontend together. The backend and runner use the shared API definitions from the
-adjacent backend repository. An older backend returns a normal missing-route error;
-an older/offline runner produces the explicit update/reconnecting response.
+The backend and runner share API definitions from the backend repository.
+See [runner-grpc.md](runner-grpc.md) for the runner session.
 
-Backend tests cover the real registered HTTP/WebSocket stack, a 35 MiB upload,
-stream framing, downloads, ticket expiry/replay, authorization and runner identity.
+Backend tests cover the browser file routes, gRPC transfer, a 35 MiB upload,
+downloads, ticket expiry and replay, authorization, and runner identity.
 Runner filesystem tests cover operations, folder paging/sorting, revisions, modes,
 interrupted writes, quota-error mapping, traversal, symlink swapping, and FIFOs.
-Compile the runner tests for FreeBSD, and run them on the target host before rollout:
+Compile the runner tests for FreeBSD, and run them on the target host:
 
 ```sh
 # backend repository

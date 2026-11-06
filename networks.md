@@ -76,11 +76,11 @@ When a network's cells sit on more than one runner, each runner adds one `vxlan(
 
 The backend assigns every network a `vxlan_id` (the VNI) when it's created, so bridges are already named by it. Building the tunnels waits for a second host, as does checking that `private` members give split horizon on FreeBSD and that MTU 1370 holds end to end.
 
-## Desired state and the watch feed
+## Desired state
 
-- `networks` is a watched collection. Changing a service's network rolls its cells, like changing its tier: each new cell joins the new network (or none), and old cells are retired once their replacements are healthy.
+- `networks` is part of desired state. Changing a service's network rolls its cells, like changing its tier: each new cell joins the new network (or none), and old cells are retired once their replacements are healthy.
 - A cell's readiness (`actual_state`, `ready_at`) normally doesn't bump the config revision. For a cell in a network it does, because DNS answers depend on it.
-- The watch snapshot gives each cell its network (ID, name, range, VNI, address), and lists the DNS records of every network that has cells on this runner. The runner applies DNS before it stops retired cells.
+- The snapshot gives each cell its network (ID, name, range, VNI, address), and lists the DNS records of every network that has cells on this runner. The runner applies DNS before it stops retired cells.
 
 ## Console
 

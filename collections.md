@@ -94,7 +94,7 @@ Writable by platform operators only.
 | `scope` | text | `global` or `runner:<id>` |
 | `value` | json | Validated against `schema` before saving |
 | `schema` | json | JSON Schema for `value` |
-| `version` | number | Bumped on every change; drives the watch feed |
+| `version` | number | Bumped on every change. A new revision is sent to runners |
 
 The keys the backend reads, all with scope `global`. Values are JSON: a string, a number or `true`/`false`. A key that isn't set takes the default in the last column.
 
@@ -115,7 +115,7 @@ The keys the backend reads, all with scope `global`. Values are JSON: a string, 
 | `monitoring.public_url` | string, for example `"https://angelmonitor.lemniskett.moe"` | The monitoring host. Shows the console's Logs & monitoring tab | No tab |
 | `logs.victorialogs_url` | HTTP(S) base URL, for example `"http://127.0.0.1:9428"` | Runner ingestion and the Grafana VictoriaLogs datasource. Query strings, fragments, credentials and runner scopes are rejected | No service log storage |
 
-The `namespaces.*` values and the VictoriaLogs URL are checked on save. Runners receive every `global` and `runner:<id>` value in their watch snapshot; the logging URL is the first live global setting consumed by the runner. The exception is `monitoring.*`: runners never get those, and changing one doesn't bump the revision.
+The `namespaces.*` values and the VictoriaLogs URL are checked on save. Runners receive every `global` and `runner:<id>` value in their snapshot; the logging URL is the first live global setting consumed by the runner. The exception is `monitoring.*`: runners never get those, and changing one doesn't bump the revision.
 
 ### `runner_pools` · v0
 

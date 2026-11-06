@@ -1,460 +1,218 @@
-# Backend–runner gRPC migration plan
+# Runner control
 
-Status: the runner reaches the backend over gRPC. `GET /internal/tls/ask` stays for Caddy.
-Browser HTTP and the console WebSocket stay. This document is the design the code follows.
+The runner dials the backend over gRPC. The backend owns the listen socket. The runner opens every connection. There is no control port on the runner.
 
-## 1. Objective and scope
+Browsers use the public HTTP API. The console shell uses a WebSocket. Caddy calls `GET /internal/tls/ask`. Log ingest and Prometheus stay on their own ports.
 
-Replace the runner's internal HTTP requests, long polls, and WebSocket callbacks
-with authenticated gRPC communication. The backend remains the authority for
-desired state and tenant permissions; runners reconcile host resources and
-execute authorized operations. Runners initiate all network connections. No
-public runner listener or inbound runner firewall rule is required.
+The protobuf package is `angelcloud.runner.v1`, in `backend/api/runner/v1/`. Generated Go is committed. The runner imports that package from the backend module.
 
-This is a transport and coordination redesign, not an HTTP tunnel. Use explicit
-protobuf messages and typed operations. Do not introduce a generic `Call(path,
-body)` RPC, arbitrary command execution, JSON wrapped in protobuf bytes, simulated
-HTTP request events, or WebSocket framing carried inside gRPC.
-
-Keep the public browser APIs, browser shell WebSocket, filesystem safety rules,
-deployment semantics, and ZFS resource ownership intact. Browser clients do not
-need gRPC. Log ingestion and Prometheus scraping retain their existing dedicated
-paths; they are not runner control-plane traffic.
-
-## 2. Current implementation to migrate
-
-| Current channel | Consumers / implementation | Replacement |
-|---|---|---|
-| `POST /internal/runners/register` | First-boot join-token registration | Unary `Enroll` |
-| Runner collection password authentication | `runner/internal/agent/client.go` | Unary `Authenticate`, then bearer metadata |
-| `GET /internal/watch?since=...` | Desired-state snapshot and revision | Persistent `Connect` stream |
-| `POST /internal/heartbeat` | Liveness, applied revision, repository usage | `Heartbeat` control message |
-| Cell/release/runtime-version/volume status POSTs | Backend assignment validation and reconciliation | Typed `StatusReport` messages and acknowledgments |
-| `GET /internal/file-operations` | Pending file offers and capability freshness | Backend `FileOperation` message on `Connect` |
-| File-operation WebSocket attachment | Upload/download and metadata framing | `Transfer` bidirectional RPC |
-| `GET /internal/shells` | Waiting shell sessions | Backend `OpenShell` message on `Connect` |
-| Runner shell WebSocket attachment | PTY input/output, resize, errors | `Shell` bidirectional RPC |
-
-Primary code to inspect and change:
-
-- `backend/api/watch.go`, `backend/api/volume_files.go`: existing domain contracts.
-- `backend/internal/platform/platform.go`: route and lifecycle registration.
-- `backend/internal/platform/runners.go`, `watch.go`, `volumes.go`: registration,
-  snapshots, heartbeat and report application.
-- `backend/internal/platform/volume_files.go`, `shell.go`: authorization, pending
-  operations, stream bridging, cancellation and browser endpoints.
-- `runner/internal/agent/client.go`, `agent.go`, `config.go`: transport,
-  authentication, reconnects and reconciliation.
-- `runner/internal/agent/volume_files.go`, `volume_file_fs.go`, `shell.go`:
-  transfer/PTY orchestration and filesystem operations.
-- Backend and runner Makefiles, rc scripts, and deployment playbooks; Caddy's
-  control-plane ingress configuration.
-
-## 3. Connection topology
+## Connections
 
 ```text
 Browser HTTP / shell WebSocket
              |
              v
-       Backend public API ---- tenant authorization
+       Backend public API
              |
        Runner session broker
              |
        Backend gRPC listener
              ^
-             | TLS / HTTP/2; connections initiated by runner
+             | HTTP/2, opened by the runner
              |
-       Runner gRPC clients
+       Runner
          |             |
-     control        interactive data
+     control        data
          |             |
-   reconciliation   volume filesystem / PTYs
+   reconciliation   files and shells
 ```
 
-Use one long-lived bidirectional control RPC per runner. Use a separate gRPC
-client connection for interactive data streams so bulk transfer backpressure
-cannot consume the control connection's HTTP/2 flow-control window. Each file
-transfer and shell is an independent RPC. This is one protocol with two traffic
-classes, not one application-multiplexed byte stream.
+`Connect` is one long-lived stream per runner. `Transfer` and `Shell` use a second connection, so a large copy cannot stall heartbeats or snapshots. Each file transfer and each shell is its own RPC.
 
-The backend owns the gRPC server; an operation addressed to a runner travels
-down that runner's established control stream. gRPC does not reverse the server
-and client roles: the runner opens data RPCs when instructed.
+The backend listens on `127.0.0.1:7443` unless `--grpcListen` is set. An empty value turns the listener off. A non-loopback address needs `--grpcCert` and `--grpcKey`. The runner requires `grpc_target`. `grpc_plaintext` is allowed only when that target is `127.0.0.1`, `::1`, or `localhost`. The client checks the server certificate. It does not skip verification.
 
-Initially run one backend instance, matching the current deployment. The session
-broker is process-local. Do not claim multi-backend support: splitting control
-and data RPCs across backend instances requires sticky routing or a shared
-session-routing layer and is a separate project.
+One backend process holds the sessions. A runner's control stream and its data RPCs stay on that process.
 
-## 4. Protocol and generated code
-
-Create a versioned protobuf package, proposed as
-`angelcloud.runner.v1`, under `backend/api/runner/v1/`. Keep the shared protocol
-in the backend repository initially, matching the runner's existing adjacent
-backend module dependency. Pin protobuf/gRPC generator versions, commit generated
-Go files, provide a generation target, and make CI verify a clean regeneration.
-
-Proposed RPCs:
+## Service
 
 | RPC | Shape | Purpose |
 |---|---|---|
-| `Enroll` | Unary | Exchange a one-use join token for runner credentials |
-| `Authenticate` | Unary | Exchange runner credentials for a short-lived access token |
-| `Connect` | Bidirectional stream | Session negotiation, snapshots, heartbeats, reports, operation dispatch and cancellation |
-| `Transfer` | Bidirectional stream | Attach one authorized file upload/download |
-| `Shell` | Bidirectional stream | Attach one authorized interactive shell |
-
-Define `oneof` messages for each control direction. Include typed enums for
-operation kinds, resource states, error reasons, and capabilities. Use explicit
-resource IDs, timestamps, sizes, revisions, and limits. Reserve deleted field
-numbers and names; never reuse enum values. Unset/unknown values must fail safely.
-Use protobuf `bytes` for file data and genuinely opaque source/package payloads,
-not entire serialized request objects. Runtime configuration fields that are
-intentionally user-defined JSON may retain an explicit JSON representation.
-
-Convert between protobuf and internal Go domain types at the boundary. Extract
-business operations from HTTP handlers into context-aware functions shared by
-the old and new transports during rollout. Preserve existing validation and
-database transactions. No transport should invoke another transport's handlers.
-
-## 5. Authentication and authorization
-
-1. `Enroll` validates the existing one-use join token, architecture and runner
-   name inside the existing transaction, assigns the pool/subnet, and returns
-   credentials. Store credentials with the current restrictive file permissions.
-2. `Authenticate` validates the runner credential and issues a bounded-lifetime
-   runner token. Preserve the existing identity model initially; do not invent a
-   separate runner identity database. Apply rate limits to both bootstrap RPCs.
-3. Every non-bootstrap RPC requires TLS and bearer metadata. Validate the token
-   type, runner collection, current record and runner eligibility. User tokens
-   must never authenticate a runner RPC.
-4. Bind runner identity to the authenticated context; never trust a payload's
-   claimed runner ID. Validate resource ownership on every report and request.
-5. Reauthenticate before token expiry. Bound each control session by its token's
-   remaining validity and establish a replacement session after refresh. Revoke
-   active sessions when the runner is disabled/deleted or its credentials rotate.
-6. For browser-originated work, validate namespace role, verified-email policy,
-   volume/service state and assignment both when dispatching and immediately
-   before authorizing execution/transfer attachment. The runner independently
-   checks assignment and allowed resource scope.
-
-Existing single-use browser download tickets remain HTTP-side credentials. They
-must not become runner credentials or be included in runner logs. Never log
-tokens, environment secrets, source contents, file bytes or shell input/output.
-
-## 6. Session lifecycle and reconnects
-
-The first runner message is `Hello`: supported protocol versions, capabilities,
-build version, process boot ID and last applied revision. The backend responds
-with `Welcome`: negotiated version, a fresh session ID/generation, heartbeat
-interval, operation limits and server instance identity. Reject incompatible
-versions with an actionable error before dispatching work.
-
-Maintain at most one current control session for a runner. A replacement fences
-the previous generation. Reports, acknowledgments and data attachments from a
-stale generation are rejected. Already committed filesystem work cannot be
-undone by fencing; its completion may require outcome reconciliation.
-
-On every new session send a full, transactionally consistent desired-state
-snapshot, even when revisions appear equal. Do not carry an old `since` value
-across a backend restore. Reject foreign, incomplete or invalid snapshots before
-replacing the runner's current desired state. Keep the last valid state and
-running cells during a connection outage.
-
-Reconnect with exponential backoff and jitter, with a bounded maximum delay.
-Reset backoff after a stable connection. Distinguish authentication rejection,
-incompatible version, service shutdown and transient network failure. No silent
-fallback to HTTP after a gRPC mutation might have executed.
-
-The control receiver must remain responsive while builds/reconciliation run.
-Use bounded queues and a separate reconciliation worker; coalesce desired state
-to the newest complete snapshot, but never drop command acknowledgments or
-mutation results silently. Serialize sends through one writer per stream.
-
-## 7. Desired state and observed state
-
-Carry all existing watch information: runner identity/pool, runtime builds,
-releases and build environments, cells and resource limits, networks/DNS,
-volumes, repositories, quotas, dataset drops and scoped platform configuration.
-Create a field-by-field parity checklist before switching a runner.
-
-Retain backend revision notification. On change, build the next complete
-snapshot and send it; snapshots remain level-triggered desired state, not an
-imperative replay log. Coalesce intermediate revisions for a slow consumer.
-If snapshots exceed the configured gRPC message limit, send bounded snapshot
-parts carrying a snapshot ID, revision and part count. Validate and assemble
-the complete snapshot before applying anything; discard partial snapshots on
-disconnect. Bound total assembly memory and part count.
-
-Send heartbeat messages independently of reconciliation, initially at the
-existing ten-second cadence. Report applied revision and existing usage fields.
-Transport connectivity alone does not mean the runner has applied configuration.
-
-Every status report has a report ID, session generation, resource ID and typed
-payload. The backend validates assignment and acknowledges only after its
-transaction succeeds. Preserve deduplication/idempotence for replayed reports,
-including release completion, retired runtime cleanup and deleted volumes.
-The runner retries unacknowledged reports within bounded storage; never mark a
-report delivered merely because `Send` returned. Rebuild observed state from
-local reality after restart where possible. Define terminal-report recovery
-before removing the old status endpoints.
-
-## 8. File operations and transfer flow
-
-### 8.1 Metadata operations
-
-For list/read/create/write/mkdir/rename/move/copy/delete:
-
-1. Browser calls the existing public HTTP endpoint.
-2. Backend authorizes and creates an operation with a request ID, runner/session,
-   volume/namespace IDs, typed arguments, deadline and authenticated actor.
-3. Session broker sends `FileOperation` to the assigned runner. No offer poll.
-4. Runner verifies scope, capacity and cancellation, then returns `Accepted` or
-   a typed rejection. Acceptance does not mean success.
-5. Runner executes through the existing per-volume lock and filesystem layer.
-6. Runner sends `Completed` with a typed result or domain error; backend answers
-   the original browser request. If the browser disconnects, send cancellation.
-
-Bound text reads/writes to the current 2 MiB limit and directory pages to the
-current 200 entries. Preserve sorting, cursor behavior, revisions, collision
-prompts and verified-email requirements. Long copy/delete operations stay
-cancellable even while waiting for the volume lock.
-
-### 8.2 Upload/download
-
-The control command carries metadata only. Once authorized, runner opens a
-`Transfer` RPC whose first message binds request ID, current session generation,
-direction and a short-lived one-use attachment nonce. Backend verifies assignment
-and current authorization, consumes the nonce, and acknowledges attachment before
-either party transfers bytes. Reject replay, wrong direction and duplicate attach.
-
-For uploads, backend forwards browser body chunks to the runner. For downloads,
-runner sends metadata and chunks that backend writes to the HTTP response.
-Use typed header/chunk/end/result messages, initially 32 KiB chunks. Validate
-ordering, byte counts and final completion; premature EOF is failure. Preserve
-streaming without a total application file-size cap, bounded buffers and no
-control-plane temporary file copies. A failed gRPC send or client disconnect
-cancels the opposite side and joins its forwarding goroutines.
-
-Keep a sliding inactivity deadline, initially 90 seconds, separately from
-transport keepalive. Progress messages may extend an operation lease during
-scanning/copying; HTTP/2 pings alone must not keep stalled work alive forever.
-Transfers can exceed five minutes while making progress. Public HTTP handler
-deadlines and upload body behavior still need the existing explicit handling.
-
-Preserve `openat`/`O_NOFOLLOW` traversal protections, symlink/special-file rules,
-svc ownership, mode preservation, atomic file replacement, staging cleanup,
-revision conflicts, quota errors and reconciliation lock coordination. Transport
-replacement is not permission to weaken the filesystem layer.
-
-## 9. Mutation delivery and unknown outcomes
-
-gRPC does not supply exactly-once filesystem mutation semantics. Disable automatic
-retry/hedging for mutations. Use an operation state machine:
-
-`pending → accepted → executing → succeeded | failed | cancelled | unknown`
-
-Cancellation is a request, not proof that a mutation was prevented. Once published,
-a file change remains committed. If the connection fails after execution but
-before the response arrives, report an unknown outcome and require refresh.
-
-Maintain a bounded runner-side result journal for mutation request IDs, scoped to
-runner, actor/resource and request fingerprint. Reusing an ID with different
-arguments is rejected. Persist execution intent before side effects and terminal
-results afterward. A crash between publication and journal completion remains
-unknown; never blindly re-execute an incomplete journal entry. Offer a typed
-operation-status query through the control stream. Set and document retention,
-disk limits and recovery rules; journal storage must exclude file contents and
-secrets. Only terminal known-safe results can be returned as deduplicated success.
-
-Read-only requests may be retried with a fresh authorization check and deadline;
-their answers may differ on a live filesystem. Do not transparently resume a
-partially delivered download or upload in the first release.
-
-## 10. Shell flow
-
-Keep browser ticket issuance and browser WebSocket behavior. Once the browser is
-attached, backend dispatches typed `OpenShell` with cell identity, generation,
-workdir and configured shell. Runner checks that the cell is still running and
-opens the authorized PTY as svc. It attaches a dedicated `Shell` RPC using the
-same session-bound one-use nonce scheme as transfers.
-
-Use `oneof` shell messages for stdin, stdout, resize, start error and exit status.
-Validate resize bounds; do not use JSON resize messages internally. Preserve one
-shell per service and the ten-minute user inactivity limit. Output and heartbeat
-traffic must not reset user-input inactivity. Close the PTY and reap the process
-when the browser, RPC, session or backend terminates. Return start failures through
-the browser's existing error flow. Shell sessions do not replay after reconnect.
-
-## 11. Limits, errors, lifecycle and observability
-
-- Initially retain at most 16 pending/active file operations per runner and
-  per-volume serialization. Bound control queues, stream count, message sizes,
-  snapshot assembly, result journal and upload buffers explicitly.
-- Map gRPC transport errors to public HTTP behavior: authentication/permission,
-  conflict, unavailable, exhausted capacity, deadline and cancellation. Use typed
-  domain error details to distinguish disk quota (HTTP 507), text limit (413),
-  unsupported content (415), stale revision/collision (409), and busy/offline.
-- Do not expose runner absolute paths or internal database errors to users.
-- Bind RPC lifetimes to backend shutdown. Stop accepting work, announce draining,
-  wait a bounded grace period, cancel active streams, force-stop remaining RPCs,
-  and join workers before PocketBase closes database handles. Unbounded
-  `GracefulStop` is unsuitable for long-lived streams.
-- Record connection state, negotiated version, reconnect count, last heartbeat,
-  desired/applied revision, queue depth, active streams, transfer bytes, operation
-  latency/errors/cancellations and unknown outcomes. Keep IDs in structured logs;
-  avoid unbounded per-request metric labels. Redact secrets and stream contents.
-
-## 12. Listener, TLS and configuration
-
-Add an explicit backend gRPC listen setting and runner `grpc_target`, CA trust and
-TLS server-name settings. Use authenticated TLS with server certificate validation.
-Do not ship `InsecureSkipVerify` or silently infer insecure transport from a URL.
-Permit plaintext only for explicitly configured loopback development/test access.
-
-For the current single-host topology, prefer a dedicated loopback gRPC listener
-behind a dedicated Caddy runner-control hostname. Caddy must proxy native HTTP/2
-gRPC to the listener, preserve trailers and support long-lived streams. TLS
-terminates at Caddy; plaintext upstream is restricted to loopback. If direct
-backend TLS is chosen instead, document certificate ownership and renewal.
-
-Before deployment, resolve the actual hostname, DNS, certificate issuance,
-firewall exposure, proxy stream timeouts, request limits and HTTP/2 settings.
-Verify an actual streaming RPC through the deployed proxy; an HTTP health response
-is insufficient. Match keepalive settings on clients, server and proxy to avoid
-reconnect loops. Do not enable automatic mutating retries in proxy configuration.
-
-Configuration changes must cover backend/runner rc scripts and playbooks, bootstrap
-credentials, certificate trust and backups. A runner with `grpc_target` configured
-must fail visibly on invalid TLS or incompatible protocol rather than downgrade.
-
-## 13. Implementation sequence and acceptance gates
-
-### Step 1 — Inventory and domain extraction
-
-- Enumerate every runner HTTP call and WebSocket use, including report helpers
-  outside `agent.go`. Record payload/response/error and ownership checks.
-- Extract registration, heartbeat/report processing, snapshots, file dispatch and
-  shell orchestration into transport-neutral functions accepting `context.Context`.
-- Keep old handlers as thin adapters and run existing suites. This step must not
-  change deployed behavior or alter browser routes.
-
-Gate: existing tests pass and [runner-grpc-parity.md](runner-grpc-parity.md) covers every watch field and report.
-
-### Step 2 — Protocol and test transport
-
-- Add protobuf contracts, generated code, pinned generation tools and CI checks.
-- Implement converters, typed errors, protocol negotiation and capabilities.
-- Add in-memory gRPC tests with `bufconn`, then real TLS/HTTP/2 integration tests.
-
-Gate: invalid versions, wrong identities and malformed messages fail safely;
-generated code is reproducible and no generic HTTP/JSON tunnel exists.
-
-### Step 3 — Backend session service
-
-- Implement TLS listener lifecycle, bootstrap authentication and interceptors.
-- Implement session broker, generation fencing, draining, bounded queues and
-  heartbeat freshness. Add protocol/capability visibility for operators.
-- Add full desired-state streaming and acknowledged report processing.
-
-Gate: reconnect/restore sends a complete snapshot; stale sessions and foreign
-reports cannot change records; shutdown joins workers before database close.
-
-### Step 4 — Runner control client
-
-- Add configuration, credential reuse, token refresh, reconnect/backoff and two
-  connection classes. Keep explicit transport selection during rollout.
-- Replace watch/heartbeat/report HTTP paths with typed stream messages.
-- Keep reconciliation separate from stream I/O and recover unacknowledged reports.
-
-Gate: builds and slow reconciliation do not block liveness; backend restarts and
-network loss do not destroy running cells or apply partial snapshots.
-
-### Step 5 — File metadata operations
-
-- Replace offer polling with broker dispatch and typed completion/cancellation.
-- Add per-operation state, mutation journal and safe unknown-outcome behavior.
-- Retain filesystem execution and public HTTP contract.
-
-Gate: all existing file semantics pass; permission revocation, concurrent browser
-disconnect and mutation-response loss have deterministic documented outcomes.
-
-### Step 6 — File transfer RPCs
-
-- Implement single-use attachment binding and typed transfer messages.
-- Replace internal `FileWire`/WebSocket bridging with bounded gRPC forwarding.
-- Preserve cancellation, idle limits, quota mapping and final-result handling.
-
-Gate: large/slow uploads and downloads use bounded memory, never spool on backend,
-and do not delay heartbeats or desired-state delivery.
-
-### Step 7 — Shell RPCs
-
-- Dispatch sessions through `Connect`, implement typed PTY streaming and resize.
-- Remove runner WebSocket attachment while retaining the browser WebSocket.
-
-Gate: shell startup errors, idle expiry, resize, concurrent transfer and shutdown
-all close/reap correctly without leaking credentials or terminal data.
-
-### Step 8 — Deployment and canary
-
-- Deploy a backend supporting both transports and the secured gRPC ingress first.
-- Deploy a dual-capable runner with explicit selection; switch one canary runner
-  to gRPC. Never run both command consumers simultaneously for one runner.
-- Test enrollment separately from upgrading existing credentials.
-- Exercise deploy/build/rollout, env changes, volume lifecycle, files, shells,
-  concurrent traffic, backend restart and runner reconnect through real ingress.
-- Observe a defined soak window, at least 24 hours, including a forced token
-  refresh and restart. Compare error rates, memory, goroutine counts and latency
-  to the HTTP baseline before switching the remaining fleet.
-
-Gate: no missing reports, duplicate mutations, stalled liveness or stream leaks;
-operators can identify every runner's active protocol and capabilities.
-
-### Step 9 — Remove legacy runner transport
-
-- Runner register, heartbeat, watch, status, file, and shell HTTP routes are removed.
-  `GET /internal/tls/ask` stays for Caddy. Browser routes stay.
-- Retire collection-based runner password login only when bootstrap and administrative
-  usage is accounted for. gRPC `Authenticate` still checks that password.
-- Remove obsolete framing/dependencies only when no remaining consumer needs them.
-- Update architecture, installation, deployment, runner README, file-manager and
-  shell documentation to describe implemented behavior rather than this proposal.
-
-Gate: source search and integration tests find no production runner HTTP fallback;
-every internal runner channel in the inventory uses gRPC.
-
-## 14. Verification matrix
-
-| Area | Required scenarios |
+| `Enroll` | Unary | Trade a one-use join token for a runner name and secret |
+| `Authenticate` | Unary | Trade that name and secret for an access token |
+| `Connect` | Bidirectional stream | Hello, snapshots, heartbeats, reports, file and shell dispatch, cancellation |
+| `Transfer` | Bidirectional stream | One upload or one download |
+| `Shell` | Bidirectional stream | One interactive shell |
+
+`Enroll` and `Authenticate` are the only calls that run without a runner token. Every other call sends the token as bearer metadata. A user token is rejected. The runner id comes from the authenticated record, never from the payload.
+
+The access token lasts one hour. It has no refresh grant. The runner calls `Authenticate` again when it needs a new one.
+
+`Enroll` checks the join token, architecture, and name, assigns the pool and jail subnet, and returns the runner id, name, secret, and pool id. The secret is the password on the runners collection. `Authenticate` checks that password and returns the token, runner id, and expiry.
+
+Both bootstrap calls are rate limited.
+
+## Session
+
+The runner speaks first. `Hello` carries protocol versions, capabilities, build version, boot id, and the last applied revision. Protocol version 1 is the only accepted version. A mismatch ends the session before any work is dispatched.
+
+`Welcome` carries the negotiated version, a new session id, a generation, a 10 second heartbeat interval, a limit of 16 file operations, the server instance, and the capabilities `DESIRED_STATE`, `FILES`, and `SHELL`.
+
+One control session is current for a runner. A new session fences the previous generation. Reports and attachments from a stale generation are rejected. Work already committed on disk is not undone by fencing.
+
+A new session always gets a full snapshot, read in one transaction with its revision. Later snapshots go out when the revision changes. The runner keeps the last good snapshot and keeps running cells while the connection is down. It reconciles that snapshot every 15 seconds. A snapshot that does not fit in one message is sent as parts. The runner applies it only after every part arrives. A disconnect throws the partial snapshot away.
+
+Heartbeats carry the applied revision and, when the runner has measured it, repository disk use. Connectivity is not the same thing as an applied revision.
+
+Each status report has a report id, the session generation, and one cell, release, runtime, or volume body. The backend checks assignment and acks only after the write commits. The runner retries a report until that ack. `Send` returning is not delivery.
+
+Reconnect uses backoff with jitter. Authentication failure, a bad protocol version, shutdown, and a dropped connection are different outcomes.
+
+Reconciliation runs off the read loop. A slow build does not block heartbeats. The newest complete snapshot replaces older ones waiting to be applied. Acks and file results are not dropped to make room for a snapshot.
+
+On shutdown the backend stops taking new work, sends `Drain`, cancels streams, and finishes workers before the database closes.
+
+## Authentication rules
+
+| Resource | Rule | Rejection |
+|---|---|---|
+| Cell, release, volume | `runner` equals this runner | not found |
+| Runtime version | `pool` equals this runner's pool | not found |
+| Runtime version | `built_by` is empty or this runner | another runner is building this version |
+| File attach | the operation is this runner's, claimed, and not yet attached | operation not found |
+| File attach | the volume is still writable by the original user and still on this runner | operation no longer authorized |
+| Shell attach | the console is connected, the session matches, and the runner matches | shell not found |
+
+A cancelled caller does not start the write.
+
+There is no backend deduplication of status reports. A second report overwrites the record. A second destroy, or a stopped-cell report after the record is gone, is not found. The runner skips unchanged cell and volume reports. Release reports go out on each transition.
+
+## Snapshot
+
+`snapshot` reads the revision and the records in one transaction. Cells whose service or release record is missing are skipped. A missing service on a release or runtime record fails the snapshot.
+
+### Top level
+
+| Field | Source |
 |---|---|
-| Authentication | One-use enrollment, invalid credential/token, user token rejected, expiry/rotation/revocation, revoked live session |
-| State | New session/full snapshot, partial snapshot disconnect, stale generation, backend restore/revision reset, large snapshot, malformed scope |
-| Reports | Lost acknowledgment, duplicate terminal report, wrong runner, deleted resource, backend/runner restart |
-| Files | Existing filesystem suite, revision conflicts, traversal/symlink races, locks versus resize/deletion, permission revocation |
-| Mutations | Disconnect before acceptance/during execution/after commit, cancellation race, journal replay/fingerprint mismatch, crash recovery |
-| Transfers | Files over 35 MiB and over five minutes, slow consumers, early quota failure, cancellation, truncated stream, malformed ordering, duplicate attach |
-| Shells | Wrong cell generation, start failure, resize bounds, input idle expiry, browser close, backend/runner restart, PTY reap |
-| Concurrency | Bulk transfer plus deploy/heartbeat/shell, saturated limits, bounded queues/memory, slow reconciliation |
-| Operations | Real Caddy TLS HTTP/2 path, certificate renewal/trust failure, graceful/forced shutdown, canary rollback |
+| `revision` | current platform revision inside the snapshot transaction |
+| `runner.id`, `runner.name`, `runner.pool_id`, `runner.jail_subnet` | the runner and its pool |
+| `config` | `platform_config` for scopes `global` and `runner:{id}`. Keys prefixed `monitoring.` are omitted. Empty values are JSON `null`. Runner scope overrides global for the same key. |
+| `runtimes` | runtime versions in this pool with status `queued`, `building`, `ready`, or `retired` |
+| `releases` | releases assigned to this runner with status `queued`, `checking_out`, or `building` |
+| `cells` | every cell assigned to this runner |
+| `networks` | one entry per private network used by those cells |
+| `volumes` | every volume assigned to this runner, attached or not |
+| `quotas` | one repository cap per namespace that has a repo on this runner. Omitted when empty. |
+| `repos` | services whose checkouts live here. Omitted when empty. |
+| `drops` | release datasets marked `drop`. Omitted when empty. |
 
-Run backend and runner Go suites and race tests for broker/stream coordination;
-cross-compile the FreeBSD runner and execute its filesystem/PTY tests on FreeBSD.
-Verify actual ZFS quota behavior and svc ownership on a test dataset. Use generated
-clients and real registered gRPC services in integration tests. Browser acceptance
-must confirm existing progress, cancellation, conflicts and dirty-editor behavior.
+### Runtime version
 
-## 15. Rollback and completion
+`id`, `runtime` (runtime name), `version`, `status`, `definition_hash`, `snapshot`, `base_packages`, `packages`, `files`, `setup_commands`, `smoke_tests`, `built_by`. Package and file fields are raw JSON, or `null` when empty.
 
-During the compatibility window, stop dispatching new work to the canary, drain
-or cancel its interactive operations, record ambiguous mutation outcomes, stop its
-gRPC consumer, and explicitly select legacy transport before restarting it. Do
-not retry an uncertain mutation through the other transport. Keep existing cells
-running and preserve credentials/state files. Backend rollback remains possible
-while legacy routes and compatible database records are retained; journal/session
-schema changes must be additive until that window closes.
+### Release
 
-Complete this migration only when all inventoried runner channels use gRPC,
-authentication and assignment checks are enforced, reconnect/report recovery is
-tested, mutation ambiguity is surfaced, real ingress and FreeBSD tests pass,
-legacy consumers are removed, and deployment/rollback instructions are current.
+`id`, `service_id`, `service_name`, `namespace_id`, `log_account_id` (namespace `logs_account_id`, else 0), `repo_url`, `ref`, `source_filename`, `source_code`, `status`, `keep_paths` (volume mount paths).
+
+When the release has a build script, also `build_script`, `root_dir`, `runtime_version_id`, `build_env`, `build_resources` (the service tier). `build_env` is `serviceEnv` for that service and release.
+
+`clone_from` is set when the service's current release has a tree id, that tree is not this release, and this release is not that current release.
+
+### Cell
+
+`id`, `service_id`, `service_name`, `namespace_id`, `log_account_id`, `slot`, `desired_state`, `release_id`, `commit_sha`, `runtime_version_id`, `root_dir`, `entrypoint`, `port`, `health_path`, `placed_resources` (raw JSON or `null`), `network`, `volumes`, `application`, `tree_id`, `env`.
+
+`tree_id` is the release dataset id, and is empty for an application runtime. `application` is the runtime's application flag.
+
+`network` is set when the cell has a network with a parseable prefix. Fields are `id`, `name`, `vxlan_id`, `bits`, `address` (the cell's `network_address`).
+
+`volumes` come from the cell's stored mounts. Each entry is `id`, `namespace_id` (the cell's namespace), `path`.
+
+`env` is the runtime variables, then the service's env vars (secret values included), then platform variables, which win. Platform keys are `PORT` when the release port is greater than 0, `ANGEL_SERVICE_ID`, `ANGEL_SERVICE_NAME`, `ANGEL_RELEASE_VERSION`, `ANGEL_GIT_COMMIT`, `ANGEL_CELL_ID`, `ANGEL_CELL_SLOT`. A networked cell also gets `ANGEL_NETWORK` and `ANGEL_PRIVATE_IP`.
+
+### Network DNS
+
+`id`, `name`, `records`. Records map a service name to the addresses of its cells that are desired running, actual running, have `ready_at` set, and have a network address. Addresses are sorted. The same network is listed once per snapshot.
+
+### Volume, repo, quota, drop
+
+Volume: `id`, `namespace_id`, `size_mb`, `service_id`, `desired_state` (`present` or `deleted`).
+
+Repo: `namespace_id`, `service_id`, `tree_id`, `application`. A repo is noted for each cell, for a `drop` release, for a queued, checking out, or building release, and for a ready release that is the service's current release. An application runtime clears `tree_id` and sets `application`.
+
+Quota: `namespace_id`, `bytes`. One per distinct namespace among those repos. `bytes` comes from the namespace repo quota. A nil `bytes` means no cap. 0 means nothing is allowed.
+
+Drop: `id` (release id), `namespace_id`, `service_id`, for releases on this runner whose dataset is `drop`.
+
+## Reports
+
+### Heartbeat
+
+`applied_revision`, and `repo_usage` when the runner has measured disk (namespace id to used bytes and per-service bytes).
+
+Writes `last_heartbeat` and `applied_revision`. A present usage map replaces the stored value, even when the map is empty. An absent map leaves the stored value. Status `registering` or `dead` becomes `ready`.
+
+### Cell
+
+`actual_state`, `ip`, `ready`, `restarts`, `last_exit_reason`. `actual_state` is `pending`, `starting`, `running`, `stopping`, `stopped`, or `failed`. Anything else is rejected.
+
+`ready` true sets `ready_at` once, when it was empty. `ready` false clears `ready_at`.
+
+When desired state is `stopped` and actual state is `stopped`, the cell record is deleted and its service's release datasets are retired.
+
+### Release
+
+`status`, `commit_sha`, `error`, `dataset_gone`.
+
+`dataset_gone` with an empty status sets `dataset` to `gone` and leaves `status` unchanged.
+
+Otherwise `status` is `checking_out`, `building`, `ready`, or `failed`. The report writes `status`, `error`, `commit_sha` when non-empty, `checked_out_at` when ready, and `dataset` `gone` when `dataset_gone` is set.
+
+`failed` retires the release datasets. The first transition into `building` records checkout on deployments of this release that are still `checking_out`. `ready` points the service at the release so cells roll forward.
+
+### Runtime version
+
+`status`, `freebsd_version`, `osversion`, `packages`, `size_bytes`, `audit`, `destroyed`.
+
+`destroyed` deletes the record only when the version is `retired`. A destroy of any other status is rejected.
+
+Otherwise `status` is `building`, `ready`, or `failed`. The report writes `built_by` and `status`. `ready` also writes `freebsd_version`, `osversion`, `packages`, `size_bytes`, `audit`, and `built_at`, then retires unused versions in the pool.
+
+### Volume
+
+`status`, `used_bytes`, `error`, `destroyed`.
+
+`destroyed` deletes the record only when `desired_state` is `deleted`. Otherwise it is rejected.
+
+Any other report requires `status` `ready` or `failed`. It writes `status`, `used_bytes`, and `last_error`.
+
+## Files
+
+Browser routes:
+
+- `POST /api/volumes/{id}/files`
+- `PUT /api/volumes/{id}/files/upload`
+- `POST /api/volumes/{id}/files/download`
+- `GET /api/volume-files/download/{ticket}`
+
+The backend authorizes the caller, then sends `FileOperation` on the volume's runner session. The runner checks the snapshot, runs the operation under the per-volume lock, and returns `FileResult`. If the browser disconnects, the backend sends `CancelOperation`.
+
+Dispatch needs a fresh heartbeat, a session seen within 75 seconds, and fewer than 16 operations for that runner. An unavailable runner, a stale session, or shutdown is 503. The cap is 429.
+
+Metadata ops are `list`, `read`, `write`, `mkdir`, `create`, `rename`, `move`, `copy`, and `delete`. Text reads and writes are at most 2 MiB. Directory pages are 200 entries.
+
+`upload` and `download` carry metadata on `Connect`, then bytes on `Transfer`. The runner's first message binds the request id, session generation, direction, and a one-use nonce. The backend checks the volume assignment and the original user's access again, consumes the nonce, and only then moves bytes. Replay, the wrong direction, and a second attach are rejected.
+
+Uploads forward the browser body to the runner. Downloads forward the runner's header, chunks, and end to the HTTP response. Chunks are 32 KiB. Idle is 90 seconds, separate from HTTP/2 keepalive. A transfer may run longer than five minutes while bytes are moving. A failed send or a client disconnect cancels the other side.
+
+The runner journals mutation request ids. The same id with different arguments is rejected. A crash after the file is published and before the journal is finished is an unknown outcome. The runner does not run that mutation again from a half-written journal. Reads can be tried again. A partial upload or download is not resumed.
+
+Filesystem rules (`openat`, `O_NOFOLLOW`, symlink and special-file refusal, svc ownership, atomic replace, quota errors) are in [volume-files.md](volume-files.md).
+
+## Shells
+
+`POST /api/services/{id}/shell` returns `{"ticket": ...}`, or 404, 400, or 409.
+
+The caller is a namespace writer. The runtime shell is an absolute path of at most 200 characters, with no `..`, using only letters, digits, and `/._-+`. The cell is the lowest slot that is desired and actual `running`. Workdir is `/srv` or `/srv/<root_dir>`. A second open shell for the service is 409 `A shell is already open for this service.` A ticket the console never uses expires after 30 seconds. The console has 20 seconds for the runner to attach. User input idle is 10 minutes. Output does not reset that idle timer.
+
+The console opens `GET /api/shells/{ticket}`. The backend then sends `OpenShell` on `Connect` with the cell, workdir, shell, and a one-use nonce. The runner checks that the cell is running and attaches on `Shell`. Bytes are copied and not stored. The PTY is reaped when the browser, the RPC, or the session ends. A start failure is returned on the console socket. Sessions are not replayed.

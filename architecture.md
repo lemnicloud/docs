@@ -10,7 +10,7 @@ Related docs:
 ## Principles
 
 1. **Control plane and data plane are separate.** The backend (PocketBase) is the source of truth for what should run. The load balancer and runners keep serving with their last known state when the backend is down. A backend outage means "no deploys", never "services offline".
-2. **Level-triggered reconciliation.** Every agent repeatedly fetches the full desired state and converges toward it. Realtime events only make the next reconcile happen sooner.
+2. **Level-triggered reconciliation.** Every agent converges toward the latest full desired state. A new revision makes the next reconcile happen sooner.
 3. **Dynamic platform configuration.** The platform's own configuration lives in the backend and is watched, validated and applied live; its components get only a small bootstrap file. Services, like on any major PaaS, are configured with environment variables (see [Services: environment variables](#services-environment-variables)).
 4. **Nothing belongs to a user.** Every resource belongs to a namespace. Users get access through namespace membership. See [namespaces.md](namespaces.md).
 5. **Admins install, the backend coordinates.** The backend never installs or provisions anything. Admins install every component (backend, runners, Caddy, the access log collector, VictoriaLogs, VictoriaMetrics) and register it with the backend: runners join with a pool token, and edges and other services are registered with the URL the backend should talk to.
@@ -47,7 +47,7 @@ tier               a named cell size (CPU, memory, limits) tied to one runner po
   /app/* static  │            │          │
                  │  ┌─────────▼────────┐ │      WireGuard (wg0) between all hosts
                  │  │ backend          │ │
-                 │  │  PocketBase (Go) │◄┼──── runners watch desired state; backend pushes to Caddy's admin URL
+                 │  │  PocketBase (Go) │◄┼──── runners dial for desired state; backend pushes to Caddy's admin URL
                  │  └──────────────────┘ │
                  │        ┌──────────────┼───────────────┐
                  │  ┌─────▼─────┐  ┌─────▼─────┐   ┌─────▼─────┐
@@ -64,13 +64,13 @@ tier               a named cell size (CPU, memory, limits) tied to one runner po
 | Repository | Language | Contents |
 |---|---|---|
 | `docs` | Markdown | Design docs (this repository) |
-| `backend` | Go | PocketBase as a framework: collections, hooks, scheduler, internal watch API, log and metrics query proxies |
+| `backend` | Go | PocketBase as a framework: collections, hooks, scheduler, the runner gRPC service, log and metrics query proxies |
 | `frontend` | TypeScript | Client-rendered SPA console served under `/app`, and the public landing page at `/`. The backend fills that page's sizes block and its sample host. Not a PWA (see [frontend.md](frontend.md)) |
 | `runner` | Go | Per-host agent: runtime builds, service builds, jails, ZFS, networking, config injection, log capture, metrics |
 | `load-balancer` | — | Caddy build recipe (`xcaddy`), rc.d setup and install instructions for admins; nothing that runs |
 | `log-ingest` | Go | Tails `caddy-access.log` and posts each line to its VictoriaLogs tenant. See [log-ingest.md](log-ingest.md) |
 
-Shared types for the internal API live in the backend's `api` package (`angelcloud/backend/api`), which the runner imports. It can move to its own repository later if that gets awkward.
+Shared types live in the backend's `api` package (`angelcloud/backend/api`), which the runner imports. The runner protocol is [runner-grpc.md](runner-grpc.md). It can move to its own repository later if that gets awkward.
 
 ## Domains
 
@@ -141,14 +141,14 @@ Runners being an auth collection means API rules like `runner = @request.auth.id
 - **Reaper:** marks runners dead after missed heartbeats and moves services without volumes to another runner.
 - **Cron services:** at each scheduled time, a cell is started; the runner stops it when the process exits.
 - **Personal namespaces:** a user-creation hook creates the user's personal namespace (see [namespaces.md](namespaces.md)).
-- **Shell:** `POST /api/services/{id}/shell` gives a namespace writer a ticket. The console opens `GET /api/shells/{ticket}`. The runner that hosts the cell polls `GET /internal/shells` and attaches with `GET /internal/shells/{id}`. The session is a pty running the runtime's `shell` as given, as `svc` on the lowest-numbered running cell, in the service's working directory, with that service's variables in the environment. An empty `shell` refuses the session. Bytes are copied and not stored. It ends when the console disconnects, or after 10 minutes without input. One shell per service.
+- **Shell:** `POST /api/services/{id}/shell` gives a namespace writer a ticket. The console opens `GET /api/shells/{ticket}`. The runner that hosts the cell receives `OpenShell` on its gRPC session and attaches on the Shell stream. The session is a pty running the runtime's `shell` as given, as `svc` on the lowest-numbered running cell, in the service's working directory, with that service's variables in the environment. An empty `shell` refuses the session. Bytes are copied and not stored. It ends when the console disconnects, or after 10 minutes without input. One shell per service.
 
 ### Internal API
 
-- `GET /internal/watch?kinds=config,routes,desired,releases&since=<version>`: one versioned long-poll feed for runners. Each caller only receives what its identity allows.
-- `GET /internal/tls/ask?domain=`: 200 only for verified domains attached to a web service.
-- `GET /internal/shells`: long-poll until a console is waiting on a cell this runner hosts. `GET /internal/shells/{id}` bridges that session's pty.
+- `GET /internal/tls/ask?domain=`: 200 only for verified domains attached to a web service. Caddy calls this.
 - Log and metrics query proxies for the console and CLI (see [Observability](#observability)).
+
+Runners receive desired state, status, file operations, and shells on their gRPC session.
 
 Logs and metrics never go into PocketBase's SQLite. Back up the database with Litestream or ZFS snapshots and `zfs send`.
 
@@ -438,11 +438,10 @@ Measured on the dev VM (FreeBSD 15.1, arm64, `kern.hz=100`), with a throwaway ja
 A Go agent on every FreeBSD host.
 
 ```
-every 5s, or immediately when nudged:
-  desired := GET /internal/watch (desired, config, releases)
-  actual  := jls + zfs list + local state
+on each gRPC snapshot, and again every 15s from the last one:
+  actual := jls + zfs list + local state
   diff → check out queued releases, create / start / stop / destroy jails, rewrite config files
-  PATCH release status, actual_state, ip, port, ready_at
+  report release status, actual_state, ip, and ready
 ```
 
 - **Isolation and limits:**
@@ -561,7 +560,7 @@ A checkout from before this layout is still `repos/<service>`, with its git meta
 ### Platform components
 
 - Each daemon gets a local config file: the runner reads `runner.json` (backend URL, its name and first-time join token, and local paths such as the ZFS prefix and generated jail configuration; see the runner's README). It holds nothing the backend decides.
-- What a runner should do comes from the backend through `/internal/watch`: a full snapshot of its desired state whenever the config revision moves. `platform_config` holds platform-wide settings; a record can carry a JSON Schema its value is checked against on save. The snapshot carries `global` and `runner:<id>` values. The runner consumes the global `logs.victorialogs_url`; runner-scoped values for that key are rejected. See [collections.md](collections.md#platform_config--v0) for the keys.
+- What a runner should do comes from the backend as a gRPC snapshot of its desired state whenever the config revision moves. `platform_config` holds platform-wide settings; a record can carry a JSON Schema its value is checked against on save. The snapshot carries `global` and `runner:<id>` values. The runner consumes the global `logs.victorialogs_url`; runner-scoped values for that key are rejected. See [collections.md](collections.md#platform_config--v0) for the keys.
 - **Not yet: encryption at rest.** PocketBase's settings encryption (`--encryptionEnv`) isn't enabled, and secret environment variable values are stored in the clear in the database; the API never returns them. Both are planned: PocketBase's key from a 0400 file through rc.d, and a separate master key for secrets.
 
 ### Services: environment variables
@@ -581,7 +580,7 @@ Services are configured the way Heroku, Fly and Render do it: with **environment
 
 - Every host (backend, edge, runners) runs in-kernel `wg(4)` as `wg0`, over the private network (UDP 51820). All traffic between hosts goes through it: edge to jails, runners to the backend, the backend to Caddy's admin API, live log tails, `zfs send` of releases, and network traffic between hosts (VXLAN).
 - **Keys stay on their host.** Each node generates its WireGuard private key locally on first start and publishes only the public key, endpoint and node address on its `runners` (or edge/backend) record.
-- **Peers come from the watch feed.** Each node receives the current peer list through `/internal/watch` and applies changes live with `wg set`, so adding or removing a host needs no manual config.
+- **Peers come from the snapshot.** Each node receives the current peer list in its desired state and applies changes live with `wg set`, so adding or removing a host needs no manual config.
 - **Routing is WireGuard's own.** A peer's `AllowedIPs` are its node address plus, for runners, its jail subnet. That gives every host a route to every jail with no static routes.
 - pf accepts UDP 51820 only from known peers' private addresses. Runner-to-backend traffic stays HTTPS with each node's credential, even inside the tunnel.
 - In v0 there is a single host, so `wg0` has no peers and is optional.
@@ -642,7 +641,7 @@ jail stdout/stderr → daemon(8) syslog → per-cell Unix datagram socket
   → runner (adds trusted namespace/service/release/cell labels) → VictoriaLogs
 ```
 
-- The runner binds `<privateDir>/log` before the jail starts. It parses RFC 5424 with an RFC 3164 fallback, uses receipt time, replaces identity fields with the watch snapshot, truncates messages above 16 KiB, and sends NDJSON batches. `stdout` and `stderr` are intentionally combined in v1.
+- The runner binds `<privateDir>/log` before the jail starts. It parses RFC 5424 with an RFC 3164 fallback, uses receipt time, replaces identity fields with the desired-state snapshot, truncates messages above 16 KiB, and sends NDJSON batches. `stdout` and `stderr` are intentionally combined in v1.
 - Each namespace has a `logs_account_id`, assigned once when the namespace is created. The runner sends that namespace's lines with the `AccountID` header set to it and `ProjectID: 0`. One request is one tenant, so a batch never mixes namespaces. `namespace_id` stays on the line as a field. Stream fields are `service_id`, `stream`, and `source`. Cell logs set `source` to `app`. A service build sets `source` to `build` and uses that namespace's account. A runtime template build sets `source` to `build` and `AccountID` 0. Its lines are queued as the command writes them. Edge access logs set `source` to `http`. Cell logs with no account are dropped. They are not written to account 0.
 - Delivery is best effort and fileless. A runner keeps at most 10,000 entries or 16 MiB in memory, preserves one failed batch for retry, and drops the oldest queued entries under pressure. A batch VictoriaLogs refuses with a 4xx (other than 408 and 429) is dropped, so it can't hold back the logs behind it. A missing configuration drains and discards socket traffic. There is no disk spool and workloads never wait for VictoriaLogs.
 - Lines a cell writes while its runner is stopped or restarting are lost. Nothing reads the socket then, and the runner binds a fresh one when it comes back. The workload itself keeps running.
@@ -673,7 +672,7 @@ each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
 | `angelcloud_log_queue_entries`, `angelcloud_log_queue_bytes` | gauge | in-memory VictoriaLogs delivery queue |
 | `angelcloud_log_entries_dropped_total`, `angelcloud_log_entries_truncated_total`, `angelcloud_log_delivery_errors_total` | counter | best-effort log delivery health |
 
-- **Labels:** cells carry `namespace_id`, `service_id`, `service`, `cell_id` and `slot`. Repository gauges carry `namespace_id`. Volumes carry `namespace_id`, `service_id` (the attached service, `(none)` when detached, from the watch feed's `volumes[].service_id`) and `volume_id`. Attaching or detaching changes the label, so the volume continues in a new series. Build jails aren't reported.
+- **Labels:** cells carry `namespace_id`, `service_id`, `service`, `cell_id` and `slot`. Repository gauges carry `namespace_id`. Volumes carry `namespace_id`, `service_id` (the attached service, `(none)` when detached, from the snapshot's `volumes[].service_id`) and `volume_id`. Attaching or detaching changes the label, so the volume continues in a new series. Build jails aren't reported.
 - **No commands on a scrape for cells.** Jail usage is the `rctl_get_racct` system call (what `rctl -u` uses), one per cell. Network bytes are one read of the kernel's interface list (`NET_RT_IFLIST`, what `netstat -ib` uses). Disk IO is one `__sysctlbyname` call per counter. Volume space and repository space are one `zfs get` each per scrape.
 - **Network bytes** are read on the host side of each epair and swapped to the cell's point of view.
 - **Scrapes never wait for a reconcile.** Each reconcile saves the cells and volumes it ended with, and a scrape reports on those. A cell whose jail died since then reads as zero until the next pass restarts it.
