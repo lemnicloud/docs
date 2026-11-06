@@ -193,7 +193,7 @@ Users can read enabled tiers they are allowed to use.
 | `files` | json | Path, contents, mode, and optional owner (UID or user[:group]); see [runtime file ownership](runtime-files.md) |
 | `setup_commands` | json | Run in a chroot after packages are installed |
 | `envs` | json | Fixed key/value pairs, no templating |
-| `required_envs` | json | Variables a service must set before it deploys: `{"POSTGRES_PASSWORD": {"secret": true, "immutable": true, "description": "Used on first start"}}`. `secret` means the value has to be stored as a secret. `immutable` means the value is set when the service is created and cannot be changed afterwards. `description` is optional |
+| `required_envs` | json | Variables a service must set before it deploys: `{"POSTGRES_USER": {"default": "postgres", "description": "Database role"}, "POSTGRES_PASSWORD": {"secret": true, "immutable": true, "description": "Used on first start"}}`. `secret` means the value has to be stored as a secret. `immutable` means the value is set when the service is created and cannot be changed afterwards. `description` is optional. `default` is an optional starting value the console fills in when the service is created. The user can change it before the first save. It is visible to users, so it is not a place for a real secret |
 | `smoke_tests` | json | Commands that must pass before a version is published |
 | `pools` | → runner_pools (many) | Pools to build it for |
 | `audit_policy` | select | `warn`, `fail` |
