@@ -58,6 +58,15 @@ Each build logs its dataset/snapshot, overall elapsed time, and 12 numbered stag
 11. Run numbered smoke tests.
 12. Clean optional package caches, snapshot, and make the dataset read-only.
 
+Stage lines use a distinct angelcloud prefix, separate from pkg's `[number/number]`
+output:
+
+```text
+==> angelcloud :: Stage 05 of 12 :: Install FreeBSD base packages :: START
+[1/42] Installing example-package...
+==> angelcloud :: Stage 05 of 12 :: Install FreeBSD base packages :: DONE in 8.2s
+```
+
 Stages log START and DONE with duration, or FAILED with the exact stage and error.
 The final summary reports BUILD READY or BUILD FAILED with total duration. Native
 commands also log their executable, arguments, elapsed time, and exit failure, while
@@ -71,6 +80,6 @@ File contents, environment values, and shell script payloads are not included in
 these new summaries. Child commands' own stdout/stderr remain visible as before.
 Service deployment build logging retains its existing output behavior.
 
-For example, a file ownership failure identifies stage 08/12 and the affected
+For example, a file ownership failure identifies Stage 08 of 12 and the affected
 file, rather than ending with only a generic runtime-build failure. Empty setup,
 ports-package, file, and smoke-test lists produce explicit skip messages.
