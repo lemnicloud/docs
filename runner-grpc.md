@@ -136,7 +136,7 @@ When the release has a build script, also `build_script`, `root_dir`, `runtime_v
 
 ### Volume, repo, quota, drop
 
-Volume: `id`, `namespace_id`, `size_mb`, `service_id`, `desired_state` (`present` or `deleted`).
+Volume: `id`, `namespace_id`, `size_mb`, `service_id`, `desired_state` (`present` or `deleted`), `s3`, `public`. The runner only reports `s3` and `public`, as the `storage_type` metric label.
 
 Repo: `namespace_id`, `service_id`, `tree_id`, `application`. A repo is noted for each cell, for a `drop` release, for a queued, checking out, or building release, and for a ready release that is the service's current release. An application runtime clears `tree_id` and sets `application`.
 

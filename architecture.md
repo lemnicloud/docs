@@ -667,8 +667,8 @@ each node: vmagent ── remote_write ──► VictoriaMetrics (single-node)
 | `angelcloud_repo_quota_bytes` | gauge | `zfs quota` of that dataset. Left out when the value is 0, because ZFS reports `quota=none` as 0 |
 | `angelcloud_cell_network_receive_bytes_total` | counter | the cell's epair, with `iface` set to `platform` or `private` |
 | `angelcloud_cell_network_transmit_bytes_total` | counter | same |
-| `angelcloud_volume_used_bytes` | gauge | `zfs used` |
-| `angelcloud_volume_quota_bytes` | gauge | `zfs refquota`, the volume's size |
+| `angelcloud_volume_used_bytes` | gauge | `zfs used`, labeled `storage_type`: `disk`, `s3_private` or `s3_public`. Changing a volume's S3 access starts a new series |
+| `angelcloud_volume_quota_bytes` | gauge | `zfs refquota`, the volume's size, labeled `storage_type` |
 | `angelcloud_log_queue_entries`, `angelcloud_log_queue_bytes` | gauge | in-memory VictoriaLogs delivery queue |
 | `angelcloud_log_entries_dropped_total`, `angelcloud_log_entries_truncated_total`, `angelcloud_log_delivery_errors_total` | counter | best-effort log delivery health |
 
