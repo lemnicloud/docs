@@ -38,3 +38,39 @@ an owner queues the normal template rebuild. No collection migration is required
 Deploy the updated runner before using owner fields: older runners do not know
 how to apply them. Existing services retain their current release/template until
 they move to the rebuilt runtime version through the normal upgrade workflow.
+
+## Runtime build logs
+
+Runtime template builds stream progress to the existing operator build-log stream
+(VictoriaLogs account 0), tagged with runtime ID, runtime-version ID, and runner ID.
+Each build logs its dataset/snapshot, overall elapsed time, and 12 numbered stages:
+
+1. Decode and summarize the definition.
+2. Prepare the ZFS dataset and resolve its mountpoint.
+3. Detect package ABI and host OS version.
+4. Install package signature trust keys.
+5. Install FreeBSD base packages.
+6. Install ports packages (explicitly skipped when empty).
+7. Create svc, directories, and resolver configuration.
+8. Install files and apply ownership/modes.
+9. Run numbered setup commands.
+10. Refresh linker hints and check shared-library dependencies.
+11. Run numbered smoke tests.
+12. Clean optional package caches, snapshot, and make the dataset read-only.
+
+Stages log START and DONE with duration, or FAILED with the exact stage and error.
+The final summary reports BUILD READY or BUILD FAILED with total duration. Native
+commands also log their executable, arguments, elapsed time, and exit failure, while
+stdout/stderr continue streaming before the command exits. Setup/smoke command
+indices identify their position in the corresponding JSON array.
+
+File messages identify the file index/path, byte count, effective mode, resolved
+UID/GID (or unchanged ownership/group), and completion. Errors identify whether
+account resolution, directory creation, content writing, ownership, or mode failed.
+File contents, environment values, and shell script payloads are not included in
+these new summaries. Child commands' own stdout/stderr remain visible as before.
+Service deployment build logging retains its existing output behavior.
+
+For example, a file ownership failure identifies stage 08/12 and the affected
+file, rather than ending with only a generic runtime-build failure. Empty setup,
+ports-package, file, and smoke-test lists produce explicit skip messages.
