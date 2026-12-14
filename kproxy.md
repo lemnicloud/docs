@@ -26,7 +26,9 @@ page sites, on the region's services, S3 and pages domains. An edge without a re
 revision includes routes, trust policy and certificate material. No private
 material is included in status reports or errors. The backend rechecks
 credentials throughout the watch and sends a heartbeat snapshot at least every 30
-seconds. The client reconnects with bounded backoff.
+seconds. The client doubles the reconnect interval from one second up to 30 seconds.
+Each attempt waits between 75% and 100% of that interval to spread reconnects
+across edges. Applying a valid snapshot resets the interval to one second.
 
 The edge asks for a protocol version in `WatchRequest`:
 
@@ -71,8 +73,9 @@ Quinn and h3. Since Pingora does not directly accept HTTP/3 streams, that transp
 streams through a separate loopback-only Pingora listener. A random per-process
 credential authenticates the bridge; the public listener ignores all bridge
 metadata. The bridge preserves the original peer address, HTTP version and TLS
-metadata for policies and logs. Upload queues are bounded and HTTP trailers are
-forwarded. HTTP/3 early data is disabled. Ordinary WebSockets use HTTP/1.1 upgrade;
+metadata for policies and logs. The bridge reads upload frames from the QUIC
+stream as its HTTP client requests them, including trailers. Finishing a response
+early cancels the remaining upload. HTTP/3 early data is disabled. Ordinary WebSockets use HTTP/1.1 upgrade;
 gRPC uses HTTP/2. Extended CONNECT/WebSockets over HTTP/3 are not implemented.
 
 Request `Cookie` fields are coalesced in order using the exact `; ` delimiter
@@ -129,7 +132,13 @@ belong only to the source service; other services expose their primary port.
 Upstream ports come from deployed releases, not the service's latest desired
 configuration. Old and new ready cells can serve together during a rollout.
 
-Upstreams use least active requests, a two-second connection timeout, bounded
+Each snapshot resolves routes to pools of parsed upstream addresses. Pools share
+active counts and connection health by address across refreshes. The edge picks
+a cell with the fewest active requests and rotates the starting point to break
+ties. S3 lookups use indexes by namespace slug and bucket name, namespace ID
+and bucket name for copies, and volume ID for Pages.
+
+Upstreams use a two-second connection timeout, bounded
 connection-establishment failover and a ten-second passive-failure cooldown after
 three connection failures. A request is never automatically replayed after it has
 been sent upstream. Read/write timeouts are 60 seconds; idle upstream connections
@@ -170,6 +179,12 @@ when no edge there has a private address.
 * Keep access log lines bounded: each header value is cut at 2 KiB and the URI at
   8 KiB, at most 64 headers are logged each way, and a record still over 256 KiB
   is written without headers and with `"truncated": true`.
+* A dedicated thread writes access logs to stdout in batches. The queue holds up
+  to 4096 records and 16 MiB of serialized payload. If either limit is reached,
+  the edge drops the incoming log record and increments `kproxy_log_dropped_total`.
+  A failed batch write or flush increments `kproxy_log_write_errors_total`.
+  Shutdown allows two seconds for the writer to finish after request workers
+  stop. S3 mutation activity uses the separate collector socket.
 * Refuse S3 `?delete` and multipart-complete requests without a SigV4
   `Authorization` header or presigned query before reading their body (403), and
   without a `Content-Length` (411). Their bodies, at most 8 MiB, are counted twice
@@ -314,8 +329,22 @@ retention are operator responsibilities.
 
 Loopback admin endpoints are `/healthz`, `/readyz`, and `/metrics`. Readiness needs
 a valid snapshot and an operational QUIC listener. Status shows the current
-revision; metrics expose request count, readiness and HTTP/3 listener readiness.
-They do not expose configuration or private keys.
+revision. Prometheus metrics use the `kproxy_` prefix and fixed series without
+host, path, tenant or bucket labels.
+
+* `requests_total`, `responses_total` by status class, `active_requests` and the
+  `request_duration_seconds` histogram cover the request pipeline.
+* `active_upstream_connections` counts busy service connections, excluding idle
+  pooled sockets. `active_http3_connections` counts open HTTP/3 sessions.
+  `upstream_connect_failures_total` and `upstream_retries_total` track failover.
+* `ready`, `http3_ready`, `storage_ready`, `control_connected` and
+  `snapshot_age_seconds` distinguish listener health from control and S3 state.
+  Snapshot age appears after the first accepted snapshot.
+* `s3_request_body_bytes_total` and `s3_response_body_bytes_total` measure HTTP
+  body bytes on S3 routes, including XML and errors. Use runner counters for
+  object payload totals.
+* Compare `log_queue_records` and `log_queue_bytes` with `log_queue_capacity_records`
+  and `log_queue_capacity_bytes`. Watch both log error counters described above.
 
 ## Cutover
 
