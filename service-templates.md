@@ -269,8 +269,8 @@ started deleting can only be deleted further, never continued.
   page itself does not change. No new sidebar item, since there is nothing
   to manage as a group afterwards.
 - **Form:** one page with a name, a region and the template's inputs. A collapsed
-  **Resources** section lists each service with its tier and volume size, and the
-  network. The total cost is always visible.
+  **Resources** section has the new service page's model cards and tier slider for each
+  service, with its volume size, and the network. The total cost is always visible.
 - **Names** come from one name: `blog` gives service `blog`, service `blog-db` and
   network `blog`. These are the names the agent skills already use.
 - **Progress:** one row per service with its current step in plain words, such as
