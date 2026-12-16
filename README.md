@@ -76,6 +76,7 @@ organization:
 - [Jail resource spoofing](jail-resource-spoofing.md): per-jail RAM, CPU, swap, uptime and load through `mac_angelcloud`.
 - [Odoo 20 runtime](odoo-runtime-plan.md): the Odoo Community runtime, its PostgreSQL service, volume and actions.
 - [WordPress runtime](wordpress-plan.md): the PHP, Apache and MariaDB application runtime.
+- [Service templates](service-templates.md): several connected services created together on one private network.
 
 ## Storage and data
 

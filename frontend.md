@@ -92,6 +92,7 @@ URLs carry the namespace (see [namespaces.md](namespaces.md#console-and-cli)). T
 | `/app/ns/{ns}/pages/{page}` | Page Overview, Domains and Settings tabs. Overview shows the address, the files volume, a **Publish an update** card with the `aws s3 sync` commands, and the page's custom domains. Settings has the volume picker, SPA routing, root folder, disable and delete. Domains is the same tab services have; see [custom-domains.md](custom-domains.md) |
 | `/app/ns/{ns}/storage` | Repository checkouts, build caches and volumes. The Volumes heading has a **Manage credentials** link for owners and admins. `/repositories` and `/volumes` redirect here |
 | `/app/ns/{ns}/new` | New service flow |
+| `/app/ns/{ns}/new/template` | Creates several connected services from a template. See [service-templates.md](service-templates.md) |
 | `/app/ns/{ns}/services/{service}` | Service: Overview, Deployments, Environment, Actions, Shell (when the runtime has one), Logs & Monitoring, Custom Domains and Traffic (web services), Settings tabs |
 | `/app/ns/{ns}/cron` | Scheduled jobs, with a run history per job |
 | `/app/ns/{ns}/cron/new` | New scheduled job, optionally for a volume passed in `?volume=` |
@@ -115,7 +116,7 @@ A bordered list under six count/filter tiles, refreshed by realtime with a 60-se
 - A search box over name, repository and runtime, a type filter (All types, Web services, Private services, Workers), and how many services are shown.
 - Columns: Service, Status, Source / runtime, Cells / tier, Region and Latest activity. A whole row opens the service; its address link still opens the site. A service with branches has a toggle, and the branches sit under it as a tree.
 - Status is a colored dot plus a label: Ready, Waking, Deploying, Degraded, Failed, Stopped, Not deployed, Below zero. It is derived from the service's cells and its latest deployment. Below zero shows when the namespace balance is below zero, the tier has a price, and the cell count is above zero.
-- A **New service** button. An empty namespace shows a call to action instead.
+- **New service** and **Use template** buttons. An empty namespace shows them in a call to action too.
 
 ### New service flow
 
