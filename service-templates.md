@@ -44,7 +44,7 @@ never call each other.
    fields and secret environment variables. Browser storage, definitions, logs
    and the recovery journal never contain resolved secrets.
 5. **No tiers or pools in a definition.** Those belong to the operator. The
-   console picks the smallest tier that fits the runtime, and the user can
+   console picks the first tier that meets the recommended CPU and memory, and the user can
    change it.
 
 ## Definition
@@ -69,8 +69,8 @@ never call each other.
     "db_password": {"length": 32}
   },
   "services": {
-    "db": {"runtime": "mariadb", "suffix": "db", "volume": true},
-    "web": {"runtime": "wordpress", "volume": true}
+    "db": {"runtime": "mariadb", "suffix": "db", "volume": true, "recommended_cpu": 0.5, "recommended_memory_mb": 512},
+    "web": {"runtime": "wordpress", "volume": true, "recommended_cpu": 0.5, "recommended_memory_mb": 512}
   },
   "steps": [
     {"deploy": "db"},
@@ -103,6 +103,9 @@ never call each other.
 - **`services`** holds two or more services, with no upper limit. `env` sets
   variables before the first deploy, and each entry says whether it is `secret`.
   `min_memory_mb` raises the runtime's minimum when a template needs it.
+  `recommended_cpu` and `recommended_memory_mb` are where the tier starts: the first
+  one with both, or the first that fits when none has it. The user can still pick a smaller
+  one, and the form says it is below the recommendation.
   `volume_mb` suggests a size; without it, the new service page's default applies.
 - **`steps`** run in order, one at a time. There are two kinds: `deploy` and `run`.
 - **Placeholders** are `inputs.*`, `generate.*`, and for each service `host`,
