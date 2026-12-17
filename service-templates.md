@@ -1,8 +1,8 @@
 # Service templates
 
-Status: phase 1 is implemented in the console, with the WordPress template. It is
-tested against a simulated platform only; a run on the development VM is still to
-do. Phase 2, definitions in the backend, is planned.
+Status: implemented, with the WordPress template. The console runs templates and the
+backend stores them. Setup is tested against a simulated platform only; a run on a
+real runner is still to do, and so is the [rollout](#rollout) of the collection.
 
 A service template, **Template** in the console, creates several services that
 work together, on one private network, and connects them. The user answers only
@@ -72,6 +72,7 @@ never call each other.
     "db": {"runtime": "mariadb", "suffix": "db", "volume": true, "recommended_cpu": 0.5, "recommended_memory_mb": 512},
     "web": {"runtime": "wordpress", "volume": true, "recommended_cpu": 0.5, "recommended_memory_mb": 512}
   },
+  "service_order": ["web", "db"],
   "steps": [
     {"deploy": "db"},
     {"deploy": "web"},
@@ -107,6 +108,9 @@ never call each other.
   one with both, or the first that fits when none has it. The user can still pick a smaller
   one, and the form says it is below the recommendation.
   `volume_mb` suggests a size; without it, the new service page's default applies.
+- **`input_order`** and **`service_order`** say how inputs and services are listed. Each
+  names every key once. The database sorts object keys, so without one the order is
+  alphabetical.
 - **`steps`** run in order, one at a time. There are two kinds: `deploy` and `run`.
 - **Placeholders** are `inputs.*`, `generate.*`, and for each service `host`,
   `port`, `endpoint` and `url`. They are replaced once, in string values only.
@@ -286,27 +290,121 @@ The code, in `frontend/src`:
 | `lib/service-plan.ts` | Tier choice and limit checks, shared with the new service page |
 | `components/template-inputs.tsx` | The template's questions |
 | `pages/NewFromTemplate.tsx` | Form, progress and final screen |
-| `service-templates/*.json` | Bundled definitions |
+| `hooks/use-service-templates.ts` | Reads the definitions from the backend |
 
 A definition that fails its check is left out of the console.
 
-## Where definitions live
+## The template collection
 
-**Phase 1: in the frontend.** No backend change. The format can still change
-freely while only we write it.
+Definitions are kept like runtimes: files in the runtimes repository, applied to a
+backend collection. The console reads them from there, so a template can be added,
+changed or withdrawn without a console release. The backend never runs one.
 
-**Phase 2: in the backend.** A `service_templates` collection, written by
-superusers, with `name`, `title`, `description`, `icon`, `definition`, `enabled`
-and `sort_order`. `GET /api/platform/service-templates` returns the enabled ones.
-A hook checks the definition on save. The files move to `service-templates/` in
-the runtimes repository, applied like runtimes, next to the operations they call.
+Agents do not need templates: the service and runtime skills already cover these
+setups through `abcli`.
 
-Definitions name operations and fields that runtimes own, so they can drift. A
-test must check every step against the descriptors in `runtimes/catalog`. At run
-time, a step whose operation or field is missing stops with **Finish by hand**.
+### Who changes what
 
-The backend only stores definitions; it never runs them. Agents do not need them:
-the service and runtime skills already cover these setups through `abcli`.
+Definitions are written in Git and switched on in the database.
+
+| Part | Owner | Why |
+|---|---|---|
+| `definition` | `templates/<name>/template.json` in the runtimes repository | Reviewed, and tested next to the operations it calls |
+| `enabled`, `sort_order` | Operator, in PocketBase admin | Withdrawing a template can't wait for a release |
+
+The runtimes workflow runs daily or by hand. It writes only `definition`, so it never
+undoes an operator's switch. It does overwrite a definition edited in admin. A new
+template arrives disabled. The operator enables it once it has worked on a development
+backend.
+
+### Backend
+
+A migration creates `service_templates`, with no rules, so only superusers reach the
+records:
+
+| Field | Type |
+|---|---|
+| `name` | Text, unique, a DNS label |
+| `definition` | JSON, at most 64 KB |
+| `enabled` | Bool, off by default |
+| `sort_order` | Integer |
+
+The title and description stay inside the definition, so nothing is stored twice. The
+card keeps using the icon of the runtime that `open` names. The migration adds no
+records.
+
+- `GET /api/platform/service-templates` returns `{"items": [<definition>, ...]}`, only
+  enabled ones, by `sort_order` then name. It is `userOnly()`: API keys don't need it.
+  The collection goes in `keyClosedCollections`.
+- A validate hook in `internal/platform/service_templates.go` makes the same checks as
+  `templateProblems`, refuses unknown fields, and requires `name` to match the
+  definition's. The save fails with the reason. An operator can still disable or reorder
+  a template saved under older rules, but not enable it.
+- The hook does not look at descriptors. They belong to built runtime versions, which
+  can differ between pools and change after the save.
+- There is no activity event. Reads change nothing, and a definition belongs to no
+  namespace.
+
+The check exists in Go and in TypeScript. `internal/platform/testdata/service_templates.json`
+in the backend lists broken definitions and what is wrong with each. Both test suites
+run it, the console's when the repositories are side by side.
+
+### Runtimes repository
+
+- `templates.py` has `validate`, `plan` and `apply`, with the credentials and
+  `--write` rule of `runtime.py`. Removing a template here deletes nothing; `plan`
+  reports the leftover record and the operator disables it.
+- `validate` checks every step against the descriptors in `catalog`. The daily workflow
+  runs it before it syncs, so a renamed operation stops the sync instead of breaking a
+  template.
+- The workflow applies templates after `runtime.py sync` has waited for runtime builds,
+  so the operations a template needs are usually there first. It applies them even when a
+  build failed, so one broken runtime doesn't hold back every template. If an operation
+  is missing, setup stops at that step with **Finish by hand**.
+
+### Console
+
+- `useServiceTemplates()` reads the route. Loading and failure use the form's
+  existing skeleton and **Retry**. There is no bundled fallback: it could offer a
+  template the operator withdrew.
+- `usableTemplates` runs `templateProblems` on everything received, and treats a
+  definition with missing parts as broken. One bad definition hides
+  only itself.
+- The form keeps the definitions it opened with, so a refetch can't change the
+  questions while someone is typing.
+- A setup in progress keeps its own copy, so
+  editing or disabling a template doesn't affect it.
+
+### Changing the format
+
+An open tab can run an older console than the definitions it receives. The console
+skips a `format` it doesn't know. An optional field that an older console can safely
+ignore keeps the format number; anything else raises it. The backend refuses unknown
+fields, so a new field ships in the backend first, then the console, then in
+definitions.
+
+### Rollout
+
+Each step works with the one before it still live.
+
+1. **Backend.** Deploy before the runtimes change is pushed: the daily workflow fails
+   when the collection is missing. Nothing reads the collection yet.
+2. **Runtimes.** Push, then run the workflow, or `templates.py plan` and
+   `apply --write`. WordPress arrives disabled.
+3. **Enable WordPress** in admin. Until then the new console offers nothing.
+4. **Console.** Deploy.
+5. **Check.** Create a site. Disable the template and confirm that it disappears and
+   that a setup already started still finishes.
+
+To roll back the console, restore the previous build, which has WordPress bundled. The
+backend and runtimes changes can stay.
+
+### Left out
+
+- Templates made by users or shared between namespaces. They would need ownership,
+  review and limits.
+- An editor in the console, versions and usage counts. Git has the history.
+- Templates limited to a region. The console already hides one that can't run there.
 
 ## First template
 
@@ -320,8 +418,7 @@ runtime when its template is written.
 ## Activity and security
 
 - Every request a template makes already records its own activity event, with the
-  user as the actor. Phase 1 adds no event type. Phase 2 follows the collection
-  and route rules in the backend's `AGENTS.md`.
+  user as the actor. Templates add no event type.
 - A definition can only call operations the user may already run in their own
   namespace. The server checks each call as usual.
 - A database administrator password is generated and then discarded. The user can
@@ -329,9 +426,9 @@ runtime when its template is written.
 
 ## What's left
 
-1. Run the WordPress template on the development VM.
-2. Add a template with three services.
-3. Add the backend collection and move the definitions to the runtimes repository.
+1. Roll out [the template collection](#rollout).
+2. Run the WordPress template on a real runner.
+3. Add a template with three services.
 
 ## Tests
 
@@ -339,8 +436,8 @@ runtime when its template is written.
 `fake-platform.ts`, which holds deployments until setup runs, refuses a wrong
 database password and takes each request key once. It covers:
 
-- Broken definitions, secret destinations, and every step against the descriptors in
-  `runtimes/catalog` when that repository is beside this one.
+- Broken definitions, using the backend's cases, and secret destinations.
+- The definitions in `runtimes/templates`, against the descriptors in `catalog`.
 - Every write lost before and after it was accepted, and a reload between any two
   steps, twice. Each ends with one site, one database user and no extra records.
 - Failed and unclear actions, failed deployments, timeouts, a refused create, a reused
