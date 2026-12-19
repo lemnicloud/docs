@@ -1,8 +1,8 @@
 # Service templates
 
-Status: implemented, with the WordPress template. The console runs templates and the
-backend stores them. Setup is tested against a simulated platform only; a run on a
-real runner is still to do, and so is the [rollout](#rollout) of the collection.
+Status: implemented, with the WordPress and Odoo templates. The console runs templates
+and the backend stores them. Setup is tested against a simulated platform and a local
+backend only; a run on a real runner is still to do.
 
 A service template, **Template** in the console, creates several services that
 work together, on one private network, and connects them. The user answers only
@@ -108,6 +108,11 @@ never call each other.
   one with both, or the first that fits when none has it. The user can still pick a smaller
   one, and the form says it is below the recommendation.
   `volume_mb` suggests a size; without it, the new service page's default applies.
+- **A service on a runtime that builds code**, such as Odoo 20, gets a **Repository**
+  card in the form, the same one as on the new service page: GitHub or Git, saved
+  credentials, branch and working directory. The service starts with the runtime's
+  `example_entrypoint` and `default_port`, so the definition says nothing about it.
+  Such a runtime needs an `example_entrypoint`, or the template isn't offered.
 - **`input_order`** and **`service_order`** say how inputs and services are listed. Each
   names every key once. The database sorts object keys, so without one the order is
   alphabetical.
@@ -289,6 +294,7 @@ The code, in `frontend/src`:
 | `lib/service-template-run.ts` | The journal and the runner, without React |
 | `lib/service-plan.ts` | Tier choice and limit checks, shared with the new service page |
 | `components/template-inputs.tsx` | The template's questions |
+| `components/repository-choice.tsx` | The repository section, shared with the new service page |
 | `pages/NewFromTemplate.tsx` | Form, progress and final screen |
 | `hooks/use-service-templates.ts` | Reads the definitions from the backend |
 
@@ -406,11 +412,28 @@ backend and runtimes changes can stay.
 - An editor in the console, versions and usage counts. Git has the history.
 - Templates limited to a region. The console already hides one that can't run there.
 
-## First template
+## Templates
 
-WordPress with MariaDB comes first. It covers a private network, two volumes, a
-database account and actions on both services. Later templates are chosen once the
-format has proved itself. One of them should have three services.
+Templates need no backend change. A new one fits the definition format the backend
+already accepts, or takes what it needs from runtime data, as the repository does.
+
+| Template | Services | What the user gives |
+|---|---|---|
+| WordPress | WordPress, MariaDB | Site title, administrator login |
+| Odoo | Odoo 20, PostgreSQL | Addons repository and branch; a database manager password is filled in |
+
+**WordPress** installs the site, so the final screen opens its dashboard.
+
+**Odoo** stops short of creating a database. Odoo's own database manager does that and
+asks for the database name, language, country and administrator, so the final screen
+opens `/web/database/manager` and shows the manager password. Odoo refuses to run as
+`postgres` and its manager needs to create databases, so the template creates a
+PostgreSQL superuser `odoo` with Create user's **Superuser** option. Both services use
+0.5 vCPU and 1024 MB: Odoo's minimum, and what Odoo's guide asks of PostgreSQL. The
+websocket port and its `/websocket` route come from the runtime's defaults, which the
+backend applies to a service created without ports.
+
+A template with three services is still to come.
 
 Problems that belong to one runtime are out of scope here. They are handled in that
 runtime when its template is written.
@@ -426,9 +449,8 @@ runtime when its template is written.
 
 ## What's left
 
-1. Roll out [the template collection](#rollout).
-2. Run the WordPress template on a real runner.
-3. Add a template with three services.
+1. Run the WordPress and Odoo templates on a real runner.
+2. Add a template with three services.
 
 ## Tests
 
